@@ -488,9 +488,15 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
   release-files.txt (the list; the updater and the uninstaller use it). Fails
   if a required file is missing or a listed file has uncommitted changes.
 - --publish: refuses unless HEAD = origin/main, then `gh release create
-  vX.Y.Z <zip> [Setup.exe] --target <HEAD> --latest`. The sandbox's gh works
-  for repos attached to the session (releases API is allowed; Actions API
-  isn't).
+  vX.Y.Z <zip> [Setup.exe] --target <HEAD> --latest`. **Doesn't work from the
+  sandbox**: creating releases is refused there (HTTP 403, "not permitted for
+  this session type"; the Actions API is blocked too). So: build the zip
+  without --publish, deliver the zip + Setup.exe + release-notes.md to the PC
+  (`dist\vX.Y.Z\`, gitignored), and the user makes the release on GitHub
+  (Releases › Draft a new release › tag vX.Y.Z on main, title, paste notes,
+  attach both files, "Set as the latest release"). Reading releases (GET)
+  works from the sandbox, so check it afterwards with
+  `gh api repos/Farhamfz3/Pane-Killer/releases/latest`.
 - config.json for releases: staged from the PC
   (`C:\Users\fishx\.glzr\zebar\MyRetroStyle\config.json`), kept at
   `/home/claude/secrets/config.json`.
@@ -707,3 +713,7 @@ tray pinning and order, game detection, FDM downloads, the bin icon.
   action, settings Updates rows (check: same/newer version, Update now,
   progress). make_release dry run: 40 files, 1.4 MB. Not testable in the
   sandbox: update.ps1 and Setup.exe (no PowerShell/C# compiler here).
+- Setup.exe built on the PC (`build.txt` = ok, 67 KB). v1.0.0 zip built from
+  commit 104418e (40 files, SHA-256 c359d13d…). `gh release create` → 403
+  from the sandbox; files delivered to `dist\v1.0.0\` for the user to
+  publish by hand.

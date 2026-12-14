@@ -1,3 +1,26 @@
+## ⚠️⚠️⚠️ The code is written entirely by Claude ⚠️⚠️⚠️
+
+While heavily supervised by a human (me) every step of the way, yes, all of
+the code behind this Windows modification was written by Claude. If you don't
+like that, simply don't use this piece of software.
+
+This all started when I began to feel that Windows' UI was too sluggish,
+featureless and, frankly, ugly. So I thought to myself, "Why don't I just make
+my own version, now that I have a Claude subscription?" And so I did.
+Originally I planned to keep it to myself, but it ended up being so useful and
+time-saving that it felt like a waste not to share it with people who are
+interested in this kind of thing.
+
+Even with Claude writing all of the code, believe it or not, I've spent
+hundreds of hours designing and testing this software. So please think twice
+before calling it a "fully AI-made product". I didn't just prompt Claude with
+"Hey, make a Windows reskin that looks retro, has these features, and make no
+mistakes". There are hours of testing, thinking and reviewing behind it. I'll
+keep updating it as time goes on, and I hope you find it as useful and pretty
+as I do!
+
+---
+
 # Pane Killer
 
 A retro black-and-white desktop for Windows. Pane Killer takes the place of the
