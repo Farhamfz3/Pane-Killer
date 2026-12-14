@@ -20,7 +20,7 @@ keep updating it as time goes on, and I hope you find it as useful and pretty
 as I do!
 
 ---
-Everything Below is Written By Claude⬇️
+Everything Below is Written By Claude And Reviewed By Me⬇️
 
 # Pane Killer
 
