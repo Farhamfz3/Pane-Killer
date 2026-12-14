@@ -1,4 +1,4 @@
-## ⚠️⚠️⚠️ The code is written entirely by Claude ⚠️⚠️⚠️
+## ⚠️⚠️⚠️ THE CODE IS WRITTEN ENTIRELY BY CLAUDE ⚠️⚠️⚠️
 
 While heavily supervised by a human (me) every step of the way, yes, all of
 the code behind this Windows modification was written by Claude. If you don't
