@@ -6062,6 +6062,90 @@ namespace RetroBar {
     }
   }
 
+  /* ---------- updates: downloading a release (the main bar's helper) ----------
+     The bar finds the release on GitHub (shared/updates.js) and hands over
+     its zip's address, size and SHA-256 (GitHub's "digest" for the file).
+     This downloads it to RetroBar\\update\\PaneKiller-<version>.zip in the
+     background, checks the size and the SHA-256, and reports progress
+     (Status). Unpacking and swapping the files is helper.ps1's `updapply`
+     plus widget\\update.ps1, after Zebar has closed. Only github.com
+     addresses are accepted. */
+  public static class Updater {
+    static readonly object gate = new object();
+    static string state = "idle"; // idle | downloading | ready | error
+    static double pct = 0;
+    static string error = "", file = "", version = "";
+
+    public static string Dir() {
+      return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RetroBar\\update");
+    }
+    public static string Status() {
+      lock (gate)
+        return "{\"state\":" + Json.Q(state) + ",\"pct\":" + Math.Round(pct, 3).ToString(CultureInfo.InvariantCulture) +
+          ",\"error\":" + Json.Q(error) + ",\"file\":" + Json.Q(file) + ",\"version\":" + Json.Q(version) + "}";
+    }
+    static void Fail(string msg) { lock (gate) { state = "error"; error = msg; } }
+
+    public static string Start(string url, string ver, long size, string digest) {
+      Uri u;
+      if (!Uri.TryCreate(url ?? "", UriKind.Absolute, out u) || u.Scheme != "https" ||
+          !(u.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase)))
+        return "{\"error\":\"That isn\u2019t a GitHub download.\"}";
+      if (!Regex.IsMatch(ver ?? "", "^[0-9]+(\\.[0-9]+){1,3}$")) return "{\"error\":\"Odd version number.\"}";
+      lock (gate) {
+        if (state == "downloading") return Status();
+        state = "downloading"; pct = 0; error = ""; version = ver;
+        file = Path.Combine(Dir(), "PaneKiller-" + ver + ".zip");
+      }
+      string target = file;
+      Thread t = new Thread(() => {
+        try { Run(url, target, size, digest); }
+        catch (Exception e) { Fail(e.Message); }
+      });
+      t.IsBackground = true;
+      t.Start();
+      return Status();
+    }
+
+    static void Run(string url, string target, long size, string digest) {
+      Directory.CreateDirectory(Dir());
+      // (older downloads)
+      foreach (string old in Directory.GetFiles(Dir(), "PaneKiller-*.zip")) { try { File.Delete(old); } catch (Exception) { } }
+      try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception) { }
+      string part = target + ".part";
+      HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+      req.UserAgent = "PaneKiller-updater";
+      req.AllowAutoRedirect = true;
+      req.Timeout = 30000;
+      req.ReadWriteTimeout = 30000;
+      long got = 0;
+      using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
+      using (Stream src = res.GetResponseStream())
+      using (FileStream dst = new FileStream(part, FileMode.Create, FileAccess.Write)) {
+        long total = res.ContentLength > 0 ? res.ContentLength : size;
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = src.Read(buf, 0, buf.Length)) > 0) {
+          dst.Write(buf, 0, n);
+          got += n;
+          if (total > 0) lock (gate) pct = Math.Min(0.99, (double)got / total);
+        }
+      }
+      if (size > 0 && got != size) { File.Delete(part); throw new Exception("The download was the wrong size (" + got + " of " + size + " bytes)."); }
+      string want = (digest ?? "").Trim().ToLowerInvariant();
+      if (want.StartsWith("sha256:")) {
+        string have;
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+        using (FileStream fs = File.OpenRead(part))
+          have = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+        if (have != want.Substring(7)) { File.Delete(part); throw new Exception("The download didn\u2019t match the release (its SHA-256 is different), so it wasn\u2019t used."); }
+      }
+      if (File.Exists(target)) File.Delete(target);
+      File.Move(part, target);
+      lock (gate) { pct = 1; state = "ready"; }
+    }
+  }
+
   /* ---------- feedback (the feedback window) ----------
      The message, the pictures and videos added to it, Pane Killer's log
      files and some details about this PC, posted to the Discord channel

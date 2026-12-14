@@ -13,6 +13,7 @@ import { lockDownPage, reportProblem } from '../../shared/life.js';
 import { makeGlass, useGlassPiece } from '../../shared/glass.js';
 import { getSettings, setSettings, onSettings, resetSettings, ACCENTS, BAR_ITEMS, BAR_SIDES, barLayout, ENGINES, num, FEATURES } from '../../shared/settings.js';
 import { VERSION } from '../../shared/version.js';
+import { readUpdate, checkForUpdate, newer, startUpdate } from '../../shared/updates.js';
 import { openTour } from '../../shared/open-tour.js';
 import { openFeedback } from '../../shared/open-feedback.js';
 lockDownPage();
@@ -330,6 +331,88 @@ function BannerTestButton() {
         'Send a test'
       )}
     </button>
+  );
+}
+
+// "Updates": what GitHub has, a button to look now, and one to install.
+// Installing is done by the main top bar (it reports progress on the
+// channel), so this works the same from here, the card or the search.
+const ago = t => {
+  if (!t) return '';
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
+};
+function UpdateRow({ s, set }) {
+  const [st, setSt] = useState(() => readUpdate());
+  const [checking, setChecking] = useState(false);
+  const [prog, setProg] = useState(null); // {stage, pct, error}
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick(n => n + 1), 30000);
+    if (!channel) return () => clearInterval(t);
+    const on = e => {
+      if (e.data?.type === 'pk-update') setSt(e.data.state || {});
+      if (e.data?.type === 'pk-update-progress') setProg(e.data);
+    };
+    channel.addEventListener('message', on);
+    return () => {
+      clearInterval(t);
+      channel.removeEventListener('message', on);
+    };
+  }, []);
+  const v = newer(st);
+  const busy = prog && (prog.stage === 'downloading' || prog.stage === 'restarting');
+  const sub = busy
+    ? prog.stage === 'restarting'
+      ? 'Installing ' + (prog.version || '') + '. Pane Killer closes and opens again by itself in a few seconds.'
+      : 'Downloading ' + (prog.version || 'the update') + '\u2026 ' + Math.round((prog.pct || 0) * 100) + '%'
+    : v
+      ? 'Pane Killer ' + v.version + ' is ready to install. It takes a few seconds: Pane Killer closes, updates and opens again by itself, then shows what\u2019s new.'
+      : st.error
+        ? 'Couldn\u2019t check for updates' + (st.checkedAt ? ' (' + ago(st.checkedAt) + ')' : '') + ': ' + st.error
+        : st.checkedAt
+          ? 'You have the newest version (checked ' + ago(st.checkedAt) + ').'
+          : 'Pane Killer looks for a newer version on GitHub every 6 hours.';
+  return (
+    <>
+      <Row label="Updates" sub={sub + (prog?.stage === 'error' ? ' The last try failed: ' + prog.error : '')} words="update upgrade new version download install check github">
+        {v ? (
+          <button className="btn" disabled={busy} onClick={() => startUpdate()}>
+            {busy ? (
+              <>
+                Updating <Dots />
+              </>
+            ) : (
+              'Update now'
+            )}
+          </button>
+        ) : (
+          <button
+            className="btn"
+            disabled={checking}
+            onClick={async () => {
+              setChecking(true);
+              try {
+                setSt(await checkForUpdate());
+              } finally {
+                setChecking(false);
+              }
+            }}
+          >
+            {checking ? (
+              <>
+                Checking <Dots />
+              </>
+            ) : (
+              'Check now'
+            )}
+          </button>
+        )}
+      </Row>
+      <Row label="Look for updates" sub="Checks GitHub for a newer Pane Killer every 6 hours and lets you know. Nothing is installed until you say so." words="update automatic check github">
+        <Toggle on={s.checkUpdates !== false} onChange={on => set({ checkUpdates: on })} />
+      </Row>
+    </>
   );
 }
 
@@ -1101,6 +1184,7 @@ function SystemPage({ s, set }) {
         <Row label="Version" sub={'Pane Killer ' + VERSION + '.'} words="version about update">
           <OpenTourButton mode="whatsnew" label="What’s new" />
         </Row>
+        <UpdateRow s={s} set={set} />
         <Row label="Send feedback" sub="Report a problem or suggest an idea. You can add pictures and videos, and include the log files so problems are easier to find." words="feedback report bug problem idea suggestion contact developer">
           <OpenFeedbackButton />
         </Row>

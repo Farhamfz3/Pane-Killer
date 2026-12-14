@@ -19,6 +19,7 @@
       import { openTour, readTour, writeTour } from '../../shared/open-tour.js';
       import { VERSION, compareVersions } from '../../shared/version.js';
       import { releasesBetween } from '../../shared/releases.js';
+      import { checkForUpdate, newer, snoozed, snooze } from '../../shared/updates.js';
       import { makeGlass, useGlassPiece, EASE } from '../../shared/glass.js';
       import {
         getTimers, onTimers, elapsed, remaining, isDone, toggleTimer, cancelTimer, addTime, resetStopwatch,
@@ -244,7 +245,19 @@
                   key: 'froze',
                   kind: 'info',
                 });
-              else if (line.startsWith('MONITOR:')) {
+              else if (line.startsWith('UPDATED:')) {
+                // how the last update went (widget/update.ps1); a good one
+                // opens What's new by itself (the tour sees the new version)
+                try {
+                  const r = JSON.parse(line.slice(8));
+                  if (r && r.ok === false)
+                    reportProblem({
+                      title: 'The update to ' + (r.to || 'the new version') + ' didn’t finish',
+                      detail: 'Pane Killer put the files from ' + (r.from || 'before') + ' back, so nothing changed. ' + (r.error ? 'What went wrong: ' + r.error : ''),
+                      key: 'update-result',
+                    });
+                } catch {}
+              } else if (line.startsWith('MONITOR:')) {
                 try {
                   const m = JSON.parse(line.slice(8));
                   if (m && m.w > 0 && m.h > 0) setMonitor(m);
@@ -1095,6 +1108,23 @@
                 <span className="big-app">Pane Killer</span>
                 <span className="big-title">Opening {st.what}…</span>
                 <span className="big-body">This takes a few seconds the first time</span>
+              </span>
+            </span>
+          ) : st.kind === 'updating' ? (
+            <span className="mini-part big-card big-opening big-updating">
+              <span className="big-icon opening-icon">
+                <span className="opening-dots">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </span>
+              <span className="big-text">
+                <span className="big-app">Update to {st.version}</span>
+                <span className="big-title">{st.stage === 'restarting' ? 'Installing…' : 'Downloading…'}</span>
+                <span className="big-body">
+                  {st.stage === 'restarting' ? 'Restarts by itself in a few seconds' : st.pct > 0 ? Math.round(st.pct * 100) + '% done' : 'Starting…'}
+                </span>
               </span>
             </span>
           ) : st.kind === 'dl' ? (
@@ -5151,6 +5181,7 @@
           const ms =
             st.kind === 'timer' ? 45000
             : st.kind === 'opening' ? 20000
+            : st.kind === 'updating' ? 15 * 60000
             : st.kind === 'notif' ? num(getSettings().popupSeconds, 2, 30, 6) * 1000
             : num(getSettings().pillCardSeconds, 1.5, 15, 4.5) * 1000;
           const tick = left => {
@@ -5264,7 +5295,7 @@
         }, [monitor]);
         const offerStage = st => {
           const cfg = getSettings();
-          if (st.kind === 'opening' ? false : st.kind === 'media' ? cfg.pillSongCards === false : st.kind === 'timer' ? cfg.pillTimers === false : st.kind === 'dl' ? cfg.pillDownloads === false : cfg.pillNotifCards === false) return false;
+          if (st.kind === 'opening' || st.kind === 'updating' ? false : st.kind === 'media' ? cfg.pillSongCards === false : st.kind === 'timer' ? cfg.pillTimers === false : st.kind === 'dl' ? cfg.pillDownloads === false : cfg.pillNotifCards === false) return false;
           checkTall();
           if (!canTakeOver() && !(modeRef.current === 'mini' && settling.current)) {
             log('pill card: not now (' + st.kind + '; bar ' + modeRef.current + (pillHiddenRef.current ? ', pill hidden' : '') + (busy.current ? ', busy' : '') + ')');
@@ -5407,6 +5438,100 @@
             if (st.seen !== VERSION) writeTour({ seen: VERSION });
           }, Math.max(0, introEnds.current - Date.now()) + 900);
           return () => clearTimeout(t);
+        }, []);
+        // Updates (the main screen's bar): a look at GitHub 90 s after
+        // starting and every 6 hours (Settings › System can turn this off),
+        // a card when there's a newer release, and installing it when asked
+        // from anywhere ({type:'pk-update-go'}, see shared/updates.js).
+        const announced = useRef('');
+        const updating = useRef(false);
+        const runUpdate = async () => {
+          if (updating.current || !isMainRef.current()) return;
+          updating.current = true;
+          const say = m => channel?.postMessage({ type: 'pk-update-progress', ...m });
+          const card = m => {
+            const st = { kind: 'updating', key: 'updating', ...m };
+            if (stageRef.current?.key === 'updating') return putStage(st);
+            // (still waiting its turn: the newest numbers)
+            const i = stageQueue.current.findIndex(x => x.key === 'updating');
+            if (i >= 0) stageQueue.current[i] = st;
+            else offerStage(st);
+          };
+          try {
+            let v = newer();
+            if (!v) v = newer(await checkForUpdate());
+            if (!v) throw new Error('There’s no newer version to install.');
+            say({ stage: 'downloading', pct: 0, version: v.version });
+            card({ version: v.version, stage: 'downloading', pct: 0 });
+            log('update: downloading ' + v.version);
+            const r = await helper('updinstall', { url: v.url, version: v.version, size: v.size, digest: v.digest });
+            if (r?.error) throw new Error(r.error);
+            for (;;) {
+              await new Promise(res => setTimeout(res, 500));
+              const st = await helper('updstatus');
+              if (st.state === 'error') throw new Error(st.error || 'The download failed.');
+              say({ stage: 'downloading', pct: st.pct, version: v.version });
+              card({ version: v.version, stage: 'downloading', pct: st.pct });
+              if (st.state === 'ready') break;
+            }
+            const a = await helper('updapply');
+            if (!a?.ok) throw new Error(a?.error || 'The update couldn’t be unpacked.');
+            log('update: installing ' + a.from + ' -> ' + a.to);
+            say({ stage: 'restarting', pct: 1, version: v.version });
+            card({ version: v.version, stage: 'restarting', pct: 1 });
+          } catch (err) {
+            const msg = err?.message || String(err);
+            log('update: ' + msg);
+            say({ stage: 'error', error: msg });
+            if (stageRef.current?.key === 'updating') endStage();
+            stageQueue.current = stageQueue.current.filter(x => x.key !== 'updating');
+            reportProblem(
+              { title: 'Couldn’t update Pane Killer', detail: msg, key: 'update-failed', actions: [{ id: 'retry', label: 'Try again' }] },
+              () => setTimeout(runUpdate, 300),
+            );
+            updating.current = false;
+          }
+        };
+        const announce = v =>
+          reportProblem(
+            {
+              title: 'Pane Killer ' + v.version + ' is ready',
+              detail: 'Installing takes a few seconds. Pane Killer closes, updates and opens again by itself, then shows what’s new.',
+              key: 'update:' + v.version,
+              kind: 'update',
+              actions: [
+                { id: 'go', label: 'Update now' },
+                { id: 'notes', label: 'Release page' },
+                { id: 'later', label: 'Later' },
+              ],
+            },
+            a => {
+              if (a === 'go') runUpdate();
+              else if (a === 'notes') openUri(v.page);
+              else if (a === 'later') snooze(v.version);
+            },
+          );
+        useEffect(() => {
+          const look = async () => {
+            if (!isMainRef.current() || getSettings().checkUpdates === false || updating.current) return;
+            const v = newer(await checkForUpdate());
+            if (v && !snoozed(v.version) && announced.current !== v.version) {
+              announced.current = v.version;
+              log('update: ' + v.version + ' is out');
+              announce(v);
+            }
+          };
+          const first = setTimeout(look, 90000);
+          const every = setInterval(look, 6 * 3600 * 1000);
+          const on = e => {
+            if (e.data?.type === 'pk-update-go' && isMainRef.current()) runUpdate();
+          };
+          channel?.addEventListener('message', on);
+          return () => {
+            clearTimeout(first);
+            clearInterval(every);
+            channel?.removeEventListener('message', on);
+          };
         }, []);
         takeNotifs.current = m => {
           if (!isMain()) return; // (the main screen's bar shows them)

@@ -1,6 +1,9 @@
-// Pane Killer's version. tools/make-release.ps1 sets it (and version.json
-// next to zpack.json, which the updater reads) for each release.
+// Pane Killer's version. tools/make_release.py checks that it matches
+// zpack.json and the tag of each release.
 export const VERSION = '1.0.0';
+
+// Where releases (and updates) come from: github.com/<REPO>/releases
+export const REPO = 'Farhamfz3/Pane-Killer';
 
 // "1.2.0" vs "1.10.0": < 0, 0 or > 0
 export function compareVersions(a, b) {

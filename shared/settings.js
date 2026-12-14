@@ -117,6 +117,9 @@ export const DEFAULTS = {
   maxPopups: 3,
   hideWindowsPopups: true, // Windows' own notification pop-ups off while Pane Killer runs
 
+  // updates
+  checkUpdates: true, // look for a newer Pane Killer on GitHub (every 6 hours)
+
   // search
   searchEngine: 'google',
   searchFiles: 6, // files listed under "All"

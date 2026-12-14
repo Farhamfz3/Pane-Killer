@@ -836,6 +836,54 @@ if (__RESTART__ -and __EXE__) {
   [pscustomobject]@{ ok = $true; restart = [bool]$restart; exe = $zebarExe }
 }
 
+# ---------- installing an update ----------
+# The release was downloaded and checked by [RetroBar.Updater]. Here it's
+# unpacked and checked again (a Pane Killer release, the right version,
+# its file list there), then widget\update.ps1 (a copy, in
+# %LOCALAPPDATA%\RetroBar\update) is started on its own: it closes Zebar,
+# swaps the files (with a backup it puts back if anything fails) and starts
+# Zebar again. See update.ps1.
+function ApplyUpdate($zip, $ver) {
+  $upd = [RetroBar.Updater]::Dir()
+  $staged = Join-Path $upd 'staged'
+  $pack = Split-Path -Parent $here
+  try {
+    if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Recurse -Force }
+    Expand-Archive -LiteralPath $zip -DestinationPath $staged -Force
+    $zp = Join-Path $staged 'zpack.json'
+    if (-not (Test-Path -LiteralPath $zp)) { throw 'The download isn''t a Pane Killer release (it has no zpack.json).' }
+    $z = Get-Content -LiteralPath $zp -Raw | ConvertFrom-Json
+    if ([string]$z.name -ne 'MyRetroStyle') { throw 'The download is a different widget pack.' }
+    if ([string]$z.version -ne [string]$ver) { throw ('The download says it''s version ' + $z.version + ', not ' + $ver + '.') }
+    if (-not (Test-Path -LiteralPath (Join-Path $staged 'release-files.txt'))) { throw 'The download is missing its file list (release-files.txt).' }
+    $from = '?'
+    try { $from = [string](Get-Content -LiteralPath (Join-Path $pack 'zpack.json') -Raw | ConvertFrom-Json).version } catch {}
+    $apply = Join-Path $upd 'apply.ps1'
+    Copy-Item -LiteralPath (Join-Path $here 'update.ps1') -Destination $apply -Force
+  } catch {
+    FileLog ('update: ' + $_)
+    return [pscustomobject]@{ ok = $false; error = [string]$_ }
+  }
+  $viaTask = $false
+  try { $viaTask = [bool](AdminMarker).on } catch {}
+  $zebarExe = $null
+  try { $zebarExe = (Get-Process -Id $parentId -ErrorAction Stop).Path } catch {}
+  if (-not $zebarExe) { try { $zebarExe = (Get-Process -Name zebar -ErrorAction Stop | Select-Object -First 1).Path } catch {} }
+  $dllPath = if ($dll -and (Test-Path -LiteralPath $dll)) { $dll } else { '' }
+  $lit = { param($v) "'" + ([string]$v).Replace("'", "''") + "'" }
+  $call = '& ' + (& $lit $apply) +
+    ' -Pack ' + (& $lit $pack) + ' -Staged ' + (& $lit $staged) +
+    ' -Backup ' + (& $lit (Join-Path $upd ('backup-' + $from))) +
+    ' -Result ' + (& $lit (Join-Path $upd 'result.json')) +
+    ' -Dll ' + (& $lit $dllPath) + ' -ZebarExe ' + (& $lit $zebarExe) +
+    ' -From ' + (& $lit $from) + ' -To ' + (& $lit $ver) + $(if ($viaTask) { ' -ViaTask' } else { '' })
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($call))
+  FileLog ('update: installing ' + $from + ' -> ' + $ver)
+  $script:restarting = $true
+  Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc)
+  [pscustomobject]@{ ok = $true; from = $from; to = $ver }
+}
+
 # ---------- Windows key in administrator apps ----------
 # Installs / removes the small administrator-rights catcher (winkey.ps1) and
 # the sign-in task that starts it. Needs one Windows permission prompt.
@@ -1059,6 +1107,14 @@ function HandleCmd($body) {
         $list = [RetroBar.Notifs]::List(60)
         $err = ([RetroBar.Notifs]::LastError -replace '["\\]', '')
         return ('{"items":' + $list + ',"error":"' + $err + '"}')
+      }
+      # updates (the main bar runs these; see shared/updates.js)
+      'updinstall' { return [RetroBar.Updater]::Start([string]$c.url, [string]$c.version, [long]$c.size, [string]$c.digest) }
+      'updstatus' { return [RetroBar.Updater]::Status() }
+      'updapply' {
+        $st = [RetroBar.Updater]::Status() | ConvertFrom-Json
+        if ($st.state -ne 'ready' -or -not $st.file -or -not (Test-Path -LiteralPath $st.file)) { return (J @{ ok = $false; error = 'The update hasn''t finished downloading.' }) }
+        return (J (ApplyUpdate $st.file $st.version))
       }
       # Windows' own notification pop-ups off while Pane Killer runs (see
       # Banners in RetroBar.cs); put back when it stops or this is turned off
@@ -1390,6 +1446,21 @@ try {
         try {
           if (((Get-Date) - (Get-Item -LiteralPath $frozeFile).LastWriteTime).TotalMinutes -lt 5) { Say 'FROZE:1' }
           Remove-Item -LiteralPath $frozeFile -Force
+        } catch {}
+      }
+    }
+    # Pane Killer was just updated (widget\update.ps1 left its result): the
+    # bar says how it went (a failed one gets a card; a good one shows
+    # What's new by itself)
+    if ($mode -eq 'bar') {
+      $updResult = Join-Path $env:LOCALAPPDATA 'RetroBar\update\result.json'
+      if (Test-Path -LiteralPath $updResult) {
+        try {
+          if (((Get-Date) - (Get-Item -LiteralPath $updResult).LastWriteTime).TotalMinutes -lt 30) {
+            $r = Get-Content -LiteralPath $updResult -Raw | ConvertFrom-Json
+            Say ('UPDATED:' + ($r | ConvertTo-Json -Compress))
+          }
+          Move-Item -LiteralPath $updResult -Destination ($updResult + '.seen') -Force
         } catch {}
       }
     }

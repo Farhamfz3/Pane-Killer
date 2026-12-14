@@ -34,34 +34,49 @@ notifications. Everything runs on [Zebar](https://github.com/glzr-io/zebar).
 - Windows 11 (Windows 10 may work, but isn't tested yet)
 - [Zebar 3.3.1](https://github.com/glzr-io/zebar/releases)
 - Windows PowerShell 5.1 and .NET Framework 4.x (both come with Windows)
+- Setup installs Zebar for you
 
 ## Installing
 
-A one-click **Setup.exe** is on the way. Until then, you can install it by
-hand:
+1. Download **Setup.exe** from the [latest release](https://github.com/Farhamfz3/Pane-Killer/releases/latest)
+   and run it. Windows may warn you about an unrecognised app ("Windows
+   protected your PC"), because Setup isn't signed. Click **More info ›
+   Run anyway**.
+2. Click **Install**. Setup installs [Zebar 3.3.1](https://github.com/glzr-io/zebar)
+   if you don't have it (Windows asks for permission), sets up Pane Killer
+   and starts it. The welcome tour opens a few seconds later.
+
+Pane Killer starts when you sign in. To quit it, use the power menu on the
+top bar. It gives the Windows taskbar back when it closes.
+
+**Updates:** Pane Killer checks for new versions every 6 hours. When there
+is one, it asks you, then installs it and restarts by itself.
+
+**Uninstalling:** go to Settings › Apps › Installed apps › Pane Killer. That
+removes everything Setup added, and gives back the taskbar and Windows' own
+notification pop-ups.
+
+<details>
+<summary>Installing by hand (without Setup)</summary>
 
 1. Install [Zebar 3.3.1](https://github.com/glzr-io/zebar/releases).
-2. Download this repository (**Code › Download ZIP**). Extract it, then put
-   the folder at `%USERPROFILE%\.glzr\zebar\MyRetroStyle`. That folder should
-   contain `zpack.json`.
-3. Close Zebar. Open `%USERPROFILE%\.glzr\zebar\settings.json` and set its
-   `startupConfigs` to start Pane Killer's widgets:
+2. Download `PaneKiller-<version>.zip` from the latest release. Unzip it
+   into `%USERPROFILE%\.glzr\zebar\MyRetroStyle` (that folder should contain
+   `zpack.json`).
+3. Close Zebar. Open `%USERPROFILE%\.glzr\zebar\settings.json` and set
+   `startupConfigs` to:
 
    ```json
    "startupConfigs": [
      { "pack": "MyRetroStyle", "widget": "widget", "preset": "default" },
      { "pack": "MyRetroStyle", "widget": "dock", "preset": "default" },
      { "pack": "MyRetroStyle", "widget": "notify", "preset": "default" },
-     { "pack": "MyRetroStyle", "widget": "search", "preset": "default" },
-     { "pack": "MyRetroStyle", "widget": "confetti", "preset": "default" }
+     { "pack": "MyRetroStyle", "widget": "search", "preset": "default" }
    ]
    ```
 
-4. Start Zebar. The first time, Pane Killer takes a few seconds to set
-   itself up, then the welcome tour opens.
-
-To quit, use the power menu on the top bar. Pane Killer gives the Windows
-taskbar back when it closes.
+4. Start Zebar.
+</details>
 
 ## Privacy
 
@@ -75,7 +90,9 @@ searches. Feedback sends only what you write and choose to attach.
 ## For developers
 
 See [docs/ENGINEERING.md](docs/ENGINEERING.md) for how each part works, the
-build steps and the change log. The widgets are React (`*/src/*.jsx`), bundled
+build steps, how releases are made (`tools/make_release.py`) and the change
+log. Setup.exe is `installer/Setup.cs`, built on Windows with
+`installer/build.cmd`. The widgets are React (`*/src/*.jsx`), bundled
 with esbuild into each widget's `app.js`. The system side is
 `widget/helper.ps1` plus `widget/RetroBar.cs`, which is compiled on your PC
 the first time Pane Killer runs.

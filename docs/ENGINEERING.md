@@ -169,7 +169,7 @@ importing it, so the test harness can swap in a mock.
   `restorefocus`, plus raw `POST /<token>/upload?name=` for feedback files and
   `GET /<token>/media/…` for the Downloader's video previews); everything else
   goes through PowerShell's `switch` (one at a time).
-- PowerShell commands: apps appvol appmute status notifs banners bannertest fileloc endtask
+- PowerShell commands: apps appvol appmute status notifs banners bannertest updinstall updstatus updapply fileloc endtask
   focusapp fginfo image notificon notifopen trayowners setpins applist files
   indexstatus reindex run copy pickfile power shellquit winkeystatus
   adminstatus adminsetup pickfolder winkeysetup wifi wifiradio wificonnect
@@ -210,6 +210,9 @@ importing it, so the test harness can swap in a mock.
 | `<w>-ping` / `<w>-here` / `<w>-show` (w = settings, tour, feedback) | anyone ↔ window | is the window open? / yes / show this (page, mode…) |
 | `pk-opening` {name, on, what} | open-window.js → main bar | a window is starting: "Opening …" card on the pill until `on:false` |
 | `pk-problem` {id,title,detail,key,actions,kind} / `pk-problem-action` | any → notify / notify → reporter | problem cards (`reportProblem` in life.js); notify adds "Report it" (opens feedback) to non-info cards |
+| `pk-update` {state} | shared/updates.js → all | what the last GitHub check found (also in localStorage `pk-update`) |
+| `pk-update-go` / `pk-update-progress` {stage, pct, version, error} | settings/card/search → main bar / bar → all | install the newer release / how it's going (`downloading`, `restarting`, `error`) |
+| `pk-banner-test` / `pk-banner-test-done` {ok, error} | settings → notify / notify → settings | send a test notification through Windows |
 | `pill-notif`, `pill-notif-ack`, `pill-notif-open` | notify ↔ bar | notifications shown on the pill |
 | `bar-mode?` / `bar-mode` | any ↔ bar | is the bar mini/full, intro running, main? |
 | `media-cmd` / `media-cmd-ack` | search → bar | next / previous / play-pause |
@@ -230,6 +233,8 @@ importing it, so the test harness can swap in a mock.
   searchRecent, clipHistory, clipMax, mediaFolder, pixabayKey).
   `onSettings` fires in every widget when it changes.
 - `pk-tour` {welcomed, seen, resume}: tour state (shared/open-tour.js).
+- `pk-update` {checkedAt, latest:{version,name,url,size,digest,page,date}|null, error}: the last
+  look at GitHub's latest release. `pk-update-later` {version, until}: "Later" on the card (a day).
 - `pk-<window>-ask`, `pk-<window>-starting`, `pk-settings-page`: what a window
   should show when it starts / a start is under way.
 - `pk-timers`: running timers (shared/timers.js). `pk-feedback-name`: the
@@ -243,7 +248,16 @@ history + images), `files.idx` (search index), `feedback\` (uploads, deleted
 after sending or after a day), `fdm-hidden.txt`, `chrome-hidden.txt`,
 `admin-mode.json`, `froze.txt` (watchdog marker), `banners-backup.txt`
 (each app's Windows pop-up setting from before Pane Killer hid it; deleted
-once everything is put back).
+once everything is put back). `update\`: `PaneKiller-<v>.zip` (the download),
+`staged\` (unpacked, deleted after), `apply.ps1` (copy of widget/update.ps1),
+`backup-<old version>\` (the files the last update replaced), `result.json`
+(→ `.seen` once the bar has read it), `update.log`.
+
+Setup.exe adds: `%LOCALAPPDATA%\Programs\Pane Killer\Setup.exe` (the
+uninstaller), HKCU `...\Uninstall\PaneKiller` (Windows' apps list, plus what
+to undo: `InstalledZebar`, `AddedRun`, `RemovedStartup`), maybe HKCU Run
+`Pane Killer`, the Start menu shortcut `Pane Killer.lnk`, and its log
+`%TEMP%\PaneKiller-setup.log` (copied to `logs\setup.log`).
 
 Pack folder: only code, plus `config.json` (the Discord feedback webhook,
 scrambled: `"feedback": "pk1:" + base64(utf8(url) XOR "PaneKiller-feedback")`;
@@ -416,6 +430,117 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
   UI: pill part, `DownloadsItem`/`DownloadsMenu`, done card, tour scene
   `downloads`. To bring back: set the flag to true, re-add the tour page.
 
+### Updates (shared/updates.js, widget/src/app.jsx, C# `Updater`, widget/update.ps1)
+- **Finding one:** `checkForUpdate()` fetches
+  `https://api.github.com/repos/<REPO>/releases/latest` from the page itself
+  (GitHub's API allows it from a browser; no sign-in, 60/hour per address).
+  A release counts if its tag is `v<version>` and it has an asset
+  `PaneKiller-<version>.zip`; GitHub's `digest` (`sha256:…`) for that asset
+  is kept to check the download. 404 = no releases yet (not an error).
+  `REPO` is in shared/version.js.
+- **The main bar** looks 90 s after starting and every 6 h (setting
+  `checkUpdates`), and if there's a newer version that wasn't put off
+  ("Later" = a day), posts a card: `reportProblem` kind `'update'` (notify
+  draws it with an up arrow in the accent colour, 45 s, no "Report it"),
+  buttons Update now / Release page / Later.
+- **Installing** (only the main bar does it; everyone else sends
+  `pk-update-go`): helper `updinstall {url, version, size, digest}` →
+  C# `Updater.Start` downloads on its own thread to
+  `RetroBar\update\PaneKiller-<v>.zip` (github.com addresses only), checks
+  the size and SHA-256; the bar polls `updstatus` every 500 ms, shows a pill
+  card (kind `updating`: "Update to x / Downloading… 42% done", then
+  "Installing… / Restarts by itself") and posts `pk-update-progress`. Then
+  `updapply` (helper.ps1 `ApplyUpdate`): Expand-Archive to `update\staged`,
+  checks zpack.json `name` = MyRetroStyle and `version` = the one asked for,
+  and that release-files.txt is there; copies widget\update.ps1 to
+  `update\apply.ps1` and starts it hidden (-EncodedCommand with every path
+  quoted), with `$script:restarting` set so the watchdog stays quiet.
+- **update.ps1** (runs on after Zebar is gone): mutex `PaneKillerRestart`;
+  kills Zebar, waits ≤ 8 s for the helpers (they give back the taskbar and
+  pop-ups), stops leftovers and tidies with the old DLL (as QuitShell);
+  backs up every file in new ∪ old release-files.txt to
+  `update\backup-<from>\`; copies the new files (10 tries each, files can stay
+  locked a moment); removes files the old list had and the new one doesn't
+  (and their emptied folders). **Nothing outside those lists is touched**
+  (the dev PC's src/, docs/, .git stay). Any failure → copies the backup back
+  and deletes files it had newly created. Writes `result.json`
+  {ok, from, to, error, at}, starts Zebar (the admin task if "Run as
+  administrator" is on, else via explorer.exe so it has normal rights).
+- **After the restart:** the bar's helper reads `result.json` (< 30 min old),
+  says `UPDATED:{json}` and renames it `.seen`. A failed update → problem card
+  ("didn't finish, the old files were put back"). A good one needs nothing:
+  the tour sees `VERSION` > `seen` and opens What's new.
+- Settings › System: "Updates" (status line + Check now / Update now, shows
+  progress) and "Look for updates" (toggle). Search: "Update Pane Killer"
+  opens Settings at System.
+
+### Releases (tools/make_release.py)
+- Run in the sandbox clone (`/home/claude/pane-killer`, remote
+  https://github.com/Farhamfz3/Pane-Killer.git) after committing + pushing:
+  `python3 tools/make_release.py X.Y.Z --config <config.json> [--setup Setup.exe] --publish`.
+- Checks the version matches in shared/version.js, zpack.json and has an
+  entry in shared/releases.js (read with node; becomes the GitHub notes,
+  plus a footer: new users → Setup.exe, others → it updates itself).
+- Zip = files from `git ls-files` matching the **allowlist** `FILES`
+  (zpack.json, LICENSE, README.md, resources/*, shared/fonts*, each widget's
+  index.html/app.js/styles.css, widget/helper.ps1, RetroBar.cs, winkey.ps1,
+  update.ps1) + config.json (from --config; the repo never has it) +
+  release-files.txt (the list; the updater and the uninstaller use it). Fails
+  if a required file is missing or a listed file has uncommitted changes.
+- --publish: refuses unless HEAD = origin/main, then `gh release create
+  vX.Y.Z <zip> [Setup.exe] --target <HEAD> --latest`. The sandbox's gh works
+  for repos attached to the session (releases API is allowed; Actions API
+  isn't).
+- config.json for releases: staged from the PC
+  (`C:\Users\fishx\.glzr\zebar\MyRetroStyle\config.json`), kept at
+  `/home/claude/secrets/config.json`.
+- **To release a new version:** bump `VERSION` (shared/version.js) and
+  `version` (zpack.json), add a RELEASES entry (features → What's new pages),
+  rebuild all bundles, commit, push, run make_release with --publish. Setup.exe
+  only needs rebuilding when installer/Setup.cs changes (it always downloads
+  the latest release), but attach it to every release so "latest" has it.
+
+### Setup.exe (installer/Setup.cs, build.cmd, setup.manifest, icon.ico)
+- WinForms, C# 5, compiled **on Windows** by `installer\build.cmd` with
+  `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (no compiler in the
+  sandbox). Output `installer\out\Setup.exe`; errors in `out\build.txt`
+  ("ok" when it worked). References: System.Management (helper processes),
+  System.Web.Extensions (JavaScriptSerializer), System.IO.Compression(.FileSystem).
+  asInvoker (per-user install); Windows prompts only for the Zebar .msi, for
+  closing an elevated Zebar (taskkill), and for removing the admin parts.
+  Same rules as RetroBar.cs: ASCII only outside comments (`\uXXXX`).
+- Install: finds Zebar (HKLM/HKCU Uninstall "Zebar" → ProductCode,
+  DisplayVersion, InstallLocation; else Program Files\glzr.io\Zebar; else the
+  running process); needs ≥ 3.3.1 or installs 3.3.1 from
+  `api.github.com/repos/glzr-io/zebar/releases/tags/v3.3.1` (the .msi for
+  x64/arm64, `msiexec /i … /passive`; per-machine). The Zebar installer
+  doesn't start Zebar, and doesn't add it to sign-in.
+  Pane Killer: newest release (or a `PaneKiller-*.zip` next to Setup.exe),
+  SHA-256 checked, extracted, files from release-files.txt copied into
+  `%USERPROFILE%\.glzr\zebar\MyRetroStyle` (pack id = zpack `name`, the
+  folder name doesn't matter to Zebar). settings.json `startupConfigs`:
+  MyRetroStyle widget/dock/notify/search, preset default (confetti, settings,
+  tour, feedback are started on demand); `glzr-io.starter` entries removed and
+  remembered (RemovedStartup). Writing settings.json before Zebar's first run
+  also stops Zebar installing its starter pack (it only does that when it
+  creates settings.json itself). Sign-in: adds HKCU Run "Pane Killer" only if
+  nothing starts Zebar yet (Run entries, Startup folder, the admin task, the
+  old fast-start task). Copies itself to Programs\Pane Killer, registers in
+  the apps list, Start menu shortcut (WScript.Shell by reflection), starts
+  Zebar (admin task, else explorer.exe).
+- Uninstall (`Setup.exe /uninstall`, from Settings › Apps): closes Zebar
+  (Tidy: newest RetroBar-*.dll by reflection → taskbar back, Banners.Set(false);
+  then banners-backup.txt itself), removes the admin parts in one elevated
+  PowerShell (Win key + Pane Killer tasks, the \PaneKiller task folder,
+  %ProgramFiles%\PaneKiller, and re-enables the Zebar start-up entries "Run as
+  administrator" had switched off, unless Zebar is being removed too),
+  settings.json (ours out, RemovedStartup back), Run value, shortcut, the
+  files in release-files.txt (then the folder if it's empty), the PaneKiller
+  app id + its notification setting; optionally %LOCALAPPDATA%\RetroBar and
+  Zebar (`msiexec /x {ProductCode}`, ticked by default only if Setup installed
+  it); then the apps-list entry, and deletes its own folder after closing
+  (`cmd /c ping … & rmdir`).
+
 ### Game detection (C# `Game`)
 - Foreground app is a game if Windows' GameConfigStore lists it, it's in a
   known library folder (steamapps, Epic, GOG, …, plus a few names), or it's a
@@ -443,13 +568,14 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
   applies it at once; a direct registry write might be cached). Check with
   "Send a test" in Settings; if Windows still shows its pop-up, the fallback
   is restarting the per-user `WpnUserService_*` or Do Not Disturb.
-- Releases, the updater and Setup.exe: planned (batch 6), not built yet.
-  Plan: public GitHub repo; releases with a zip + Setup.exe; the app checks
-  the latest release, pill shows "Update available", one click to update;
-  What's new opens after. `tools/make-release` should build the zip from an
-  **allowlist** of files (no logs, no config.json in the repo; add config.json
-  to the zip only), bump shared/version.js + zpack.json version, and write
-  releases.js notes.
+- Setup.exe isn't code-signed: SmartScreen says "Windows protected your PC"
+  (More info › Run anyway). A certificate would fix it (costs money).
+- Updates can't roll back by themselves after a *successful* swap that then
+  misbehaves; the previous files are in `RetroBar\update\backup-<v>\`.
+- The updater can't update Zebar itself; Setup only installs 3.3.1 when
+  Zebar is missing or older.
+- Settings live in Zebar's WebView2 storage, so uninstalling (even with
+  "delete my data") doesn't reset them; reinstalling brings them back.
 
 ---
 
@@ -562,3 +688,22 @@ tray pinning and order, game detection, FDM downloads, the bin icon.
   for webhooks/keys/user paths first: none; config.json not included).
   Pushing needs the Claude GitHub App to have access to the repo. The PC's
   own `.git` has no commits and no remote; it isn't used.
+
+### 2026-12-14 (later): updates, releases, Setup.exe
+- Asked: "Lets get started on getting this on github" → then the release
+  tool, the in-app updater and Setup.exe.
+- New: shared/updates.js, widget/update.ps1, C# `Updater`, helper commands
+  `updinstall` `updstatus` `updapply` (+ `ApplyUpdate`), `UPDATED:` line,
+  bar: update check/announce/install (`runUpdate`, pill card `updating`),
+  notify: `update` card kind (arrow, accent), settings: Updates + Look for
+  updates rows (setting `checkUpdates`), search: "Update Pane Killer".
+- New: tools/make_release.py, installer/ (Setup.cs, build.cmd,
+  setup.manifest, icon.ico from resources/icon.png). `.gitignore`:
+  installer/out/, dist/.
+- README: install with Setup.exe; hand install moved into a details block
+  (fixed: Zebar starts 4 widgets, not confetti); updates; uninstalling.
+- Tested in the harness: bar update flow with a fake GitHub release
+  (download progress → apply → restarting card), notify update card and its
+  action, settings Updates rows (check: same/newer version, Update now,
+  progress). make_release dry run: 40 files, 1.4 MB. Not testable in the
+  sandbox: update.ps1 and Setup.exe (no PowerShell/C# compiler here).

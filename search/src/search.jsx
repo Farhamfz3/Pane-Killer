@@ -426,7 +426,8 @@ const COMMANDS = [
   ['pksettings', 'Pane Killer settings', 'pane killer settings preferences customize customise options top bar dock pill layout look accent', '⚙', { pk: 'settings' }],
   ['pkfeedback', 'Send feedback about Pane Killer', 'feedback report bug problem issue idea suggestion send contact developer broken', '✉', { pk: 'feedback' }],
   ['pktour', 'Pane Killer welcome tour', 'welcome tour tutorial guide help intro introduction how to use pane killer getting started setup', '★', { pk: 'tour' }],
-  ['pknew', 'What’s new in Pane Killer', 'whats new what’s new update updates patch notes changelog release version pane killer', '✦', { pk: 'whatsnew' }],
+  ['pknew', 'What’s new in Pane Killer', 'whats new what’s new patch notes changelog release version pane killer', '✦', { pk: 'whatsnew' }],
+  ['pkupdate', 'Update Pane Killer', 'update updates upgrade check for updates new version download install pane killer', '⇧', { pk: 'update' }],
   ['startmenu', 'Windows Start menu', 'start menu all apps', '⊞', { cmd: 'startmenu' }],
   ['emoji', 'Emoji picker', 'emoji emojis emoticon emoticons smiley smileys face faces picker', '☺', { view: 'emoji' }],
   ['clipboard', 'Clipboard history', 'clipboard clip clips history copied copy paste pasted cb', '⧉', { view: 'clipboard' }],
@@ -1570,6 +1571,8 @@ function App() {
       if (a.pk === 'tour') return openTour(zebar, 'welcome', {}, log);
       if (a.pk === 'feedback') return openFeedback(zebar, {}, log);
       if (a.pk === 'whatsnew') return openTour(zebar, 'whatsnew', {}, log);
+      // (Settings › System shows whether there's one, and installs it)
+      if (a.pk === 'update') return openSettingsWindow(zebar, 'system', log);
       if (a.cmd) return quiet(helper(a.cmd));
       if (a.shell) return quiet(helper('shell', { which: a.shell }));
       if (a.run) return quiet(run(a.run));

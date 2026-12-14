@@ -720,6 +720,24 @@ button {
     inset 3px 0 0 var(--danger),
     0 12px 30px rgb(0 0 0 / 50%);
 }
+/* an update: the accent colour, an arrow that hops instead of a shake */
+.popup.problem.update {
+  --danger: var(--accent, #f2f2f2);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent),
+    inset 3px 0 0 var(--danger),
+    0 12px 30px rgb(0 0 0 / 50%);
+}
+.pb-up {
+  fill: var(--danger);
+}
+.popup.problem.update.shown .pb-mark svg {
+  animation: pb-hop 700ms var(--ease) 180ms;
+}
+@keyframes pb-hop {
+  35% { transform: translateY(-3px); }
+  60% { transform: translateY(1px); }
+}
 .popup.problem:hover {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--danger) 80%, transparent),
@@ -859,6 +877,11 @@ button {
 :root[data-see-through='1'] .popup.problem {
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent),
+    inset 3px 0 0 var(--danger);
+}
+:root[data-see-through='1'] .popup.problem.update {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent),
     inset 3px 0 0 var(--danger);
 }
 :root[data-see-through='1'] .popup.problem.info {

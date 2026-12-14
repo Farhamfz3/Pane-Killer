@@ -14,3 +14,6 @@ Claude outputs/
 brightness-check.txt
 Check brightness.cmd
 tools/check-brightness.ps1
+# built files (installer\build.cmd, tools/make_release.py)
+installer/out/
+dist/

@@ -307,13 +307,16 @@ const WARN = [
   [7, 1, 2, 1], [6, 2, 4, 2], [5, 4, 6, 2], [4, 6, 8, 2], [3, 8, 10, 2], [2, 10, 12, 2], [1, 12, 14, 2],
 ];
 const WARN_MARK = [[7, 5, 2, 5], [7, 11, 2, 2]];
+// an update: an arrow pointing up
+const UP = [[7, 2, 2, 2], [6, 3, 4, 1], [5, 4, 6, 1], [4, 5, 8, 1], [3, 6, 10, 1], [6, 7, 4, 7]];
 function Problem({ p, index, onDone, onAction }) {
   const [state, setState] = useState('in');
   const ref = useRef(null);
   usePopGlass(ref, 'problem:' + p.key, state, 0);
   const timer = useRef(null);
   const leaving = useRef(false);
-  const secs = p.actions?.length ? 14 : 9;
+  const update = p.kind === 'update';
+  const secs = update ? 45 : p.actions?.length ? 14 : 9;
   const close = () => {
     if (leaving.current) return;
     leaving.current = true;
@@ -347,18 +350,24 @@ function Problem({ p, index, onDone, onAction }) {
     >
       <span className="pb-mark">
         <svg viewBox="0 0 16 16" shapeRendering="crispEdges">
-          {WARN.map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} className="pb-tri" />)}
-          {WARN_MARK.map(([x, y, w, h], i) => <rect key={'m' + i} x={x} y={y} width={w} height={h} className="pb-bang" />)}
+          {update ? (
+            UP.map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} className="pb-up" />)
+          ) : (
+            <>
+              {WARN.map(([x, y, w, h], i) => <rect key={i} x={x} y={y} width={w} height={h} className="pb-tri" />)}
+              {WARN_MARK.map(([x, y, w, h], i) => <rect key={'m' + i} x={x} y={y} width={w} height={h} className="pb-bang" />)}
+            </>
+          )}
         </svg>
       </span>
       <div className="popup-main">
         <div className="popup-top">
-          <span className="popup-app">{p.kind === 'info' ? 'Pane Killer' : 'Pane Killer · problem'}</span>
+          <span className="popup-app">{update ? 'Pane Killer · update' : p.kind === 'info' ? 'Pane Killer' : 'Pane Killer · problem'}</span>
           {p.count > 1 && <span className="pb-count">×{p.count}</span>}
         </div>
         <div className="popup-title">{p.title}</div>
         {p.detail && <div className="popup-body pb-detail">{p.detail}</div>}
-        {(p.actions?.length > 0 || p.kind !== 'info') && (
+        {(p.actions?.length > 0 || (p.kind !== 'info' && !update)) && (
           <div className="pb-actions">
             {(p.actions || []).map(a => (
               <button
@@ -373,7 +382,7 @@ function Problem({ p, index, onDone, onAction }) {
                 {a.label}
               </button>
             ))}
-            {p.kind !== 'info' && (
+            {p.kind !== 'info' && !update && (
               <button
                 className="pb-btn"
                 onClick={e => {
