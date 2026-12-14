@@ -1,0 +1,3264 @@
+/* ───────────────────────── theme ───────────────────────── */
+:root {
+  --accent: #f2f2f2;
+  --on-accent: #050505;
+  --accent-soft: rgb(242 242 242 / 28%);
+  --bg: #000;
+  --fg: #f2f2f2;
+  --dim: rgb(242 242 242 / 45%);
+  --danger: #ff453a;
+  --radius: 4px;
+  --item-h: 20px;
+  --band: 26px; /* solid part of the bar */
+  --fade: 24px; /* soft fade under it (window height = band + fade) */
+
+  /* one easing for everything = everything feels related */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --fast: 180ms;
+  --med: 320ms;
+  --slow: 600ms;
+  --intent: 220ms; /* hover this long before details slide out */
+
+  --font: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  --pixel: 'Silkscreen', var(--font);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+}
+
+body {
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+}
+
+button {
+  all: unset;
+  cursor: default;
+}
+
+.shell {
+  position: relative;
+  height: 100%;
+}
+
+/* ───────────────────────── mini mode ───────────────────────── */
+.mini {
+  position: absolute;
+  top: 7px;
+  zoom: 1.2; /* 20% bigger; everything inside scales with it */
+  left: 50%;
+  display: flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: rgb(0 0 0 / var(--pill-alpha, 62%));
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 9%);
+  font-size: 10px;
+  white-space: nowrap;
+  width: max-content;
+  translate: -50% 0;
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--slow) var(--spring),
+    filter var(--med) var(--ease);
+}
+
+.shell:not(.is-mini) .mini {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.85);
+  filter: blur(4px);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--med) var(--ease),
+    filter var(--fast) ease;
+}
+
+/* while the pill glides to a new size: its content sits where it will end
+   up (centred) and the edges move around it */
+.mini.morphing {
+  justify-content: center;
+  overflow: hidden;
+}
+.mini.morphing > .mini-content > * {
+  flex-shrink: 0;
+}
+
+/* the pill's content: laid out as the pill's own children; each time it
+   changes (pill ⇄ card) the new content fades in while the old fades out
+   on top of it (.mini-ghost) and the pill glides to its new size */
+.mini-content {
+  display: contents;
+}
+.mini-content > * {
+  animation: pill-in 340ms var(--ease) 80ms both;
+}
+@keyframes pill-in {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+    transform: scale(0.96);
+  }
+}
+.mini-ghost {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: ghost-out 220ms var(--ease) forwards;
+}
+.mini-ghost * {
+  animation: none !important;
+  transition: none !important;
+}
+@keyframes ghost-out {
+  to {
+    opacity: 0;
+    filter: blur(3px);
+    transform: scale(0.96);
+  }
+}
+
+/* behind the song card: a soft, slowly drifting gradient in the cover's
+   colours; it fades in as the card opens and out as it folds away */
+.mini {
+  isolation: isolate;
+}
+.mini-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(120% 140% at 0% 0%, var(--g1, transparent) 0%, transparent 70%),
+    radial-gradient(120% 140% at 100% 100%, var(--g2, transparent) 0%, transparent 75%),
+    linear-gradient(115deg, var(--g1, transparent), var(--g2, transparent));
+  background-size: 160% 160%, 160% 160%, 100% 100%;
+  transition: opacity 450ms var(--ease);
+  animation: glow-drift 9s ease-in-out infinite alternate;
+  /* (frozen where it is while hidden: no redrawing for nothing) */
+  animation-play-state: paused;
+}
+.mini-glow.on {
+  opacity: 0.7;
+  animation-play-state: running;
+}
+/* kept on behind the normal pill: softer, and still (a moving gradient
+   would have to be redrawn the whole time) */
+.mini-glow.on.steady {
+  opacity: 0.5;
+  animation-play-state: paused;
+}
+@keyframes glow-drift {
+  from {
+    background-position: 0% 0%, 100% 100%, 0 0;
+  }
+  to {
+    background-position: 40% 30%, 60% 70%, 0 0;
+  }
+}
+
+/* the bigger card: a notification, or the song that just started */
+.mini.big {
+  height: auto;
+  min-height: 18px;
+  padding: 5px 6px;
+  border-radius: 13px;
+  cursor: pointer;
+}
+.mini.big-media {
+  cursor: default;
+}
+[data-pill-clear='1'] .mini {
+  text-shadow:
+    0 0 2px rgb(0 0 0 / 85%),
+    0 1px 3px rgb(0 0 0 / 60%);
+}
+[data-pill-clear='1'] .mini .batt {
+  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 70%));
+}
+.mini.big.big-notif:hover {
+  background: rgb(0 0 0 / min(100%, calc(var(--pill-alpha, 62%) + 12%)));
+}
+.big-card {
+  gap: 8px;
+  padding: 0 6px 0 0;
+  white-space: normal;
+}
+.big-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.big-icon {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: rgb(255 255 255 / 8%);
+}
+.big-icon img {
+  width: 76%;
+  height: 76%;
+  object-fit: contain;
+}
+.big-letter {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+.big-cover {
+  display: flex;
+  flex: none;
+}
+.mini .big-cover .cover {
+  width: 40px;
+  height: 40px;
+  border-radius: 7px;
+}
+.big-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: max-content;
+  min-width: 80px;
+  max-width: 260px;
+  line-height: 1.25;
+}
+.big-app {
+  font-size: 7.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+.big-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.big-body {
+  display: -webkit-box;
+  font-size: 9.5px;
+  opacity: 0.78;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.big-img {
+  flex: none;
+  height: 34px;
+  max-width: 60px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
+.mini-part {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+}
+
+.mini-part + .mini-part {
+  border-left: 1px solid rgb(255 255 255 / 18%);
+}
+
+.mini-title {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  mask-image: linear-gradient(90deg, #000 85%, transparent);
+}
+
+.mini .eq {
+  height: 8px;
+}
+
+.mini .batt {
+  width: 16px;
+  height: 8px;
+}
+
+.mini .batt::after {
+  top: 1.5px;
+  height: 3px;
+}
+
+.mini-time {
+  font-weight: 600;
+  /* AM / PM sits on the same line as the bottom of the numbers */
+  align-items: last baseline;
+}
+
+/* Text in the pill is centred on its letters, not on the font's line box:
+   a font's line box has more room below the letters than above (for
+   descenders), which left numbers sitting high or low depending on the font
+   and on Windows' text rendering. Trimming each text box to the top of the
+   capitals and the baseline makes the pill centre what you actually see. */
+.mini .roll-ch,
+.mini .swap {
+  text-box: trim-both cap alphabetic;
+}
+/* (the pixel font has no capital-height mark, so it's trimmed to its
+   x-height, which for its all-capitals letters is the same thing) */
+.mini .ampm {
+  text-box: trim-both ex alphabetic;
+}
+/* (the song title clips its overflow, so it gets the room back above and
+   below in equal amounts: still centred, and letters like g and y keep
+   their tails) */
+.mini .mini-title {
+  text-box: trim-both cap alphabetic;
+  padding-block: 0.3em;
+  margin-block: -0.3em;
+}
+
+/* ───────────────────────── full bar ───────────────────────── */
+.bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: calc(var(--band) + var(--fade));
+  display: grid;
+  /* sides share space equally so the middle stays centred, but a side
+     that needs more room (e.g. open tray) pushes the middle instead of
+     overlapping it */
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: center;
+  column-gap: 12px;
+  padding: 0 6px var(--fade);
+  background: linear-gradient(
+    to bottom,
+    var(--bg) 0,
+    var(--bg) var(--band),
+    /* eased: tapers off gradually instead of dropping to clear */
+    rgb(0 0 0 / 86%) calc(var(--band) + var(--fade) * 0.1),
+    rgb(0 0 0 / 70%) calc(var(--band) + var(--fade) * 0.22),
+    rgb(0 0 0 / 53%) calc(var(--band) + var(--fade) * 0.35),
+    rgb(0 0 0 / 37%) calc(var(--band) + var(--fade) * 0.48),
+    rgb(0 0 0 / 24%) calc(var(--band) + var(--fade) * 0.61),
+    rgb(0 0 0 / 13%) calc(var(--band) + var(--fade) * 0.74),
+    rgb(0 0 0 / 5%) calc(var(--band) + var(--fade) * 0.87),
+    transparent 100%
+  );
+  /* slides down smoothly when it opens */
+  transition:
+    transform 480ms cubic-bezier(0.2, 0.9, 0.25, 1),
+    opacity 260ms ease;
+}
+
+/* see-through bars: the band is a light tint over a blur of what's behind
+   (drawn by the helper, under this window), with no fade below it, and a
+   thin edge line, which leaves a gap where the notification sheet hangs
+   from the band (--nc-gap: its width, set when it's down) */
+:root[data-see-through='1'] .bar {
+  background:
+    linear-gradient(rgb(255 255 255 / 14%), rgb(255 255 255 / 14%)) 0 calc(var(--band) - 1px) / calc(100% - var(--nc-gap, 0px)) 1px no-repeat,
+    linear-gradient(rgb(0 0 0 / 40%), rgb(0 0 0 / 40%)) 0 0 / 100% var(--band) no-repeat;
+}
+
+.shell:not(.is-full) .bar {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--med) var(--ease),
+    opacity var(--fast) ease 80ms;
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  z-index: 1;
+}
+
+.side.right {
+  justify-self: end;
+}
+
+.center {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  z-index: 1;
+}
+
+/* ───────────────────────── items ───────────────────────── */
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--item-h);
+  padding: 0 8px;
+  border-radius: var(--radius);
+  white-space: nowrap;
+  /* quick left-to-right cascade as the bar slides down */
+  animation: item-in 380ms var(--ease) backwards;
+  animation-delay: calc(70ms + var(--i, 0) * 16ms);
+}
+
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+    filter: blur(3px);
+  }
+}
+
+/* The single highlight that glides between items and inverts them. */
+.highlight {
+  position: absolute;
+  left: 0;
+  top: calc(var(--band) / 2);
+  height: var(--item-h);
+  margin-top: calc(var(--item-h) / -2);
+  border-radius: var(--radius);
+  background: #fff;
+  mix-blend-mode: difference;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  /* position/width are animated every frame from script */
+  transition:
+    scale var(--fast) var(--ease),
+    opacity var(--fast) ease;
+}
+
+.highlight.on {
+  opacity: 1;
+}
+
+/* With an accent colour, a second layer tints the inverted box: white
+   turns into the accent, the (now black) text stays black. */
+.highlight-tint {
+  position: absolute;
+  left: 0;
+  top: calc(var(--band) / 2);
+  height: var(--item-h);
+  margin-top: calc(var(--item-h) / -2);
+  border-radius: var(--radius);
+  background: var(--accent);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition:
+    scale var(--fast) var(--ease),
+    opacity var(--fast) ease;
+}
+.highlight-tint.on {
+  opacity: 1;
+}
+html[data-accent='mono'] .highlight-tint {
+  display: none;
+}
+
+/* press feedback: the highlight squishes in place */
+.bar:active:not(:has(.dragging)) .highlight,
+.bar:active:not(:has(.dragging)) .highlight-tint {
+  scale: 0.94 0.85;
+}
+
+/* Detail that slides out after you rest on an item for a moment, so just
+   sweeping the mouse across the bar doesn't shuffle things around. */
+.reveal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 0;
+  margin-left: -6px; /* cancels the gap while hidden */
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    max-width var(--med) var(--ease),
+    margin var(--med) var(--ease),
+    opacity var(--fast) ease;
+}
+
+.item:hover .reveal,
+.item.dragging .reveal {
+  max-width: 160px;
+  margin-left: 0;
+  opacity: 1;
+  transition-delay: var(--intent);
+}
+
+.item.dragging .reveal {
+  transition-delay: 0s;
+}
+
+.tag {
+  font-family: var(--pixel);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+
+/* ───────────────────────── text animations ───────────────────────── */
+.roll {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+}
+
+.roll-ch {
+  display: inline-block;
+  animation: roll-in var(--med) var(--ease) both;
+}
+
+@keyframes roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(60%);
+    filter: blur(2px);
+  }
+}
+
+.swap {
+  display: inline-block;
+  animation: swap-in var(--med) var(--ease) both;
+}
+
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    /* (stretched with a transform, not letter-spacing, so the text's size
+       doesn't change while it comes in and nothing around it moves) */
+    transform: translateX(-6px) scaleX(1.12);
+    filter: blur(3px);
+  }
+}
+.swap {
+  transform-origin: left center;
+}
+
+/* ───────────────────────── logo + app name ───────────────────────── */
+
+
+.app-name {
+  font-weight: 600;
+}
+
+/* ───────────────────────── media ───────────────────────── */
+.media {
+  max-width: 340px;
+  min-width: 0;
+}
+
+.marquee {
+  max-width: 200px;
+  min-width: 24px;
+  flex: 0 1 auto;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 6px, #000 calc(100% - 10px), transparent);
+}
+
+.marquee-text {
+  display: inline-block;
+  padding: 0 6px;
+  animation: swap-in var(--med) var(--ease) both;
+}
+
+.marquee-text.scrolling {
+  animation:
+    swap-in var(--med) var(--ease) both,
+    marquee var(--dur) ease-in-out 1.5s infinite alternate;
+}
+/* on battery a long title scrolls across and back once per song */
+.on-battery .marquee-text.scrolling {
+  animation:
+    swap-in var(--med) var(--ease) both,
+    marquee var(--dur) ease-in-out 1.5s 2 alternate;
+}
+
+@keyframes marquee {
+  0%,
+  15% {
+    transform: translateX(0);
+  }
+  85%,
+  100% {
+    transform: translateX(var(--dist));
+  }
+}
+
+.eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+}
+
+.eq i {
+  width: 2px;
+  height: 2px;
+  background: var(--fg);
+  transition: height var(--med) var(--ease);
+}
+
+.eq.playing i {
+  animation: eq 0.9s ease-in-out infinite alternate;
+}
+/* on battery the bars are stepped from code instead (see Eq) */
+.eq.stepped i,
+.eq.stepped i:nth-child(n) {
+  animation: none;
+  transition: none;
+}
+.eq.playing i:nth-child(2) {
+  animation-duration: 0.7s;
+  animation-delay: -0.3s;
+}
+.eq.playing i:nth-child(3) {
+  animation-duration: 1.1s;
+  animation-delay: -0.6s;
+}
+
+@keyframes eq {
+  from {
+    height: 2px;
+  }
+  to {
+    height: 100%;
+  }
+}
+
+.media-ctrls button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 14px;
+  transition: transform var(--fast) var(--spring);
+}
+
+.media-ctrls button:hover {
+  transform: scale(1.25);
+}
+
+.media-ctrls button.pop {
+  animation: pop var(--med) var(--spring);
+}
+
+@keyframes pop {
+  40% {
+    transform: scale(0.7);
+  }
+}
+
+.ico.mini-ico {
+  width: 10px;
+  height: 10px;
+}
+
+/* ───────────────────────── tray ───────────────────────── */
+.tray {
+  display: flex;
+  align-items: center;
+  animation: item-in 380ms var(--ease) backwards;
+  animation-delay: calc(70ms + var(--i, 0) * 16ms);
+}
+
+.tray-icons {
+  display: flex;
+  align-items: center;
+  max-width: 0;
+  overflow: hidden;
+  transition: max-width var(--slow) var(--ease);
+}
+
+.tray.open .tray-icons {
+  max-width: 600px;
+}
+
+.tray-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--item-h);
+  padding: 0 4px;
+  opacity: 0;
+  transform: translateX(8px) scale(0.7);
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--med) var(--spring);
+}
+
+.tray.open .tray-icon {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(var(--n) * 30ms);
+}
+
+.tray-icon img {
+  width: 15px;
+  height: 15px;
+  transition:
+    transform var(--fast) var(--spring),
+    filter var(--fast) ease;
+}
+
+.tray-icon:hover img {
+  transform: scale(1.22) translateY(-1px);
+  filter: drop-shadow(0 0 4px rgb(255 255 255 / 35%));
+}
+
+.tray-icon:active img {
+  transform: scale(0.9);
+}
+
+.chevron {
+  padding: 0 6px;
+  animation: none;
+}
+
+.chevron span {
+  display: inline-block;
+  font-size: 14px;
+  line-height: 1;
+  transition: transform var(--med) var(--spring);
+}
+
+.tray.open .chevron span {
+  transform: rotate(180deg);
+}
+
+/* pinned tray icons: past the arrow, out even when the tray is folded */
+.tray-pinned {
+  display: flex;
+  align-items: center;
+}
+.tray-pinned .tray-icon.tray-pin {
+  opacity: 1;
+  transform: none;
+}
+/* while dragging an icon the row can't clip it */
+.tray.dragging .tray-icons {
+  overflow: visible;
+}
+.tray.dragging .tray-icon {
+  transition-delay: 0ms;
+}
+/* dragged past the arrow: it gets a little pin underneath */
+.tray .drag-item {
+  position: relative;
+  z-index: 2;
+}
+.tray .drag-item::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 4px;
+  height: 2px;
+  margin-left: -2px;
+  background: var(--fg);
+  opacity: 0;
+  transform: scaleX(0);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--med) var(--spring);
+}
+.tray.pin-side .drag-item::after {
+  opacity: 1;
+  transform: scaleX(2.5);
+}
+
+/* ───────────────────────── meters ───────────────────────── */
+/* fixed-size slot: the bar and the number trade places inside it */
+.slot {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 14px;
+  overflow: hidden;
+}
+
+.slot > * {
+  grid-area: 1 / 1;
+  transition:
+    transform var(--med) var(--ease),
+    opacity var(--fast) ease,
+    filter var(--fast) ease;
+}
+
+.slot-alt {
+  opacity: 0;
+  transform: translateY(8px);
+  filter: blur(2px);
+}
+
+.item:hover .slot > .meter-track {
+  opacity: 0;
+  transform: translateY(-8px);
+  filter: blur(2px);
+  transition-delay: 60ms;
+}
+
+.item:hover .slot-alt {
+  opacity: 1;
+  transform: none;
+  filter: none;
+  transition-delay: 60ms;
+}
+
+.meter-track {
+  position: relative;
+  width: 26px;
+  height: 6px;
+  border: 1px solid var(--fg);
+  border-radius: 1px;
+  padding: 1px;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--slow) var(--ease);
+}
+
+.meter.hot .meter-fill {
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* ───────────────────────── icons ───────────────────────── */
+.ico {
+  width: 14px;
+  height: 14px;
+  overflow: visible;
+}
+
+.ico .fill {
+  fill: var(--fg);
+}
+
+.ico .wave {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.4;
+  stroke-linecap: square;
+  opacity: 0;
+  transform-origin: 6px 8px;
+  transform: scale(0.6);
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--med) var(--spring);
+}
+
+.ico .wave.on {
+  opacity: 1;
+  transform: none;
+}
+
+.ico .wave.dim {
+  opacity: 0.25;
+  transform: none;
+}
+
+.net.offline .ico {
+  opacity: 0.35;
+}
+
+/* ───────────────────────── volume ───────────────────────── */
+/* Press and drag up/down on it; the number rolls with you. */
+.vol {
+  cursor: ew-resize;
+  gap: 5px;
+}
+
+.vol.muted .ico .fill {
+  opacity: 0.5;
+}
+
+.vol-num {
+  display: inline-flex;
+  justify-content: flex-end;
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  transition:
+    transform var(--fast) var(--spring),
+    opacity var(--fast) ease;
+}
+
+.vol.muted .vol-num {
+  opacity: 0.45;
+}
+
+.vol.dragging .vol-num {
+  transform: scale(1.18);
+}
+
+/* level line under the speaker + number; fades in on hover / while
+   dragging without changing the item's size */
+.vol-gauge {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 1px;
+  height: 2px;
+  background: rgb(255 255 255 / 18%);
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--med) var(--spring);
+}
+
+.vol:hover .vol-gauge,
+.vol.dragging .vol-gauge {
+  opacity: 1;
+  transform: none;
+}
+
+.vol-gauge-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--level) * 100%);
+  background: var(--accent);
+  transition: width var(--fast) var(--ease);
+}
+
+/* numbers roll in from below when rising, from above when falling */
+.roll.dir-down .roll-ch {
+  animation-name: roll-in-down;
+}
+
+@keyframes roll-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-60%);
+    filter: blur(2px);
+  }
+}
+
+/* an item whose menu is open gets a small marker underneath */
+.menu-trigger::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 4px;
+  height: 2px;
+  margin-left: -2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleX(0);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--med) var(--spring);
+}
+
+.menu-trigger.active::after {
+  opacity: 1;
+  transform: scaleX(3);
+}
+
+/* bluetooth */
+.bt-ico .wave {
+  stroke-linejoin: miter;
+}
+
+.bt-ico.is-off {
+  opacity: 0.35;
+}
+
+.bt-dot {
+  fill: var(--fg);
+  opacity: 0;
+  transform-origin: 13.5px 3px;
+  transform: scale(0);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--med) var(--spring);
+}
+
+.bt-dot.on {
+  opacity: 1;
+  transform: none;
+}
+
+/* ───────────────────────── battery ───────────────────────── */
+.batt {
+  position: relative;
+  display: inline-block;
+  width: 20px;
+  height: 10px;
+  border: 1px solid var(--fg);
+  border-radius: 2px;
+  padding: 1px;
+}
+
+.batt::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: 2px;
+  width: 2px;
+  height: 4px;
+  background: var(--fg);
+  border-radius: 0 1px 1px 0;
+}
+
+.batt-fill {
+  position: relative;
+  display: block;
+  height: 100%;
+  background: var(--fg);
+  overflow: hidden;
+  transition: width var(--slow) var(--ease);
+}
+
+/* charging: a dark sheen sweeps through the fill… */
+.batt.charging .batt-fill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  background: linear-gradient(90deg, transparent, rgb(0 0 0 / 70%), transparent);
+  animation: sheen 1.6s var(--ease) infinite;
+}
+
+@keyframes sheen {
+  from {
+    transform: translateX(-12px);
+  }
+  to {
+    transform: translateX(24px);
+  }
+}
+
+/* …and a bolt springs in, inverted so it shows on any fill level */
+.bolt {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 9px;
+  margin: -4.5px 0 0 -3.5px;
+  fill: #fff;
+  mix-blend-mode: difference;
+  opacity: 0;
+  transform: scale(0) rotate(-30deg);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--slow) var(--spring);
+}
+
+.batt.charging .bolt {
+  opacity: 1;
+  transform: none;
+  animation: bolt-glow 1.6s ease-in-out infinite;
+}
+
+@keyframes bolt-glow {
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+.batt.low .batt-fill {
+  animation: pulse 0.6s steps(2) 12;
+}
+
+/* ───────────────────────── weather + clock ───────────────────────── */
+.weather .glyph {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.clock {
+  gap: 7px;
+}
+
+.clock-date {
+  color: var(--dim);
+  transition: color var(--fast) ease;
+}
+
+.clock:hover .clock-date {
+  color: var(--fg);
+}
+
+.ampm {
+  font-family: var(--pixel);
+  font-size: 8px;
+  margin-left: -3px;
+}
+
+.mini .bolt {
+  width: 5px;
+  height: 7px;
+  margin: -3.5px 0 0 -2.5px;
+}
+
+.crash {
+  height: var(--band);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  background: #fff;
+  color: #000;
+  font-family: Consolas, monospace;
+}
+
+/* ───────────────────────── dropdown menus ───────────────────────── */
+.menu {
+  position: absolute;
+  top: calc(var(--band) + 6px);
+  z-index: 5;
+  padding: 6px;
+  border-radius: 8px;
+  background: #050505;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 16%),
+    0 10px 30px rgb(0 0 0 / 55%);
+  transform-origin: var(--origin) top;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.96);
+  filter: blur(3px);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--fast) var(--ease),
+    filter var(--fast) ease;
+}
+
+.menu.open {
+  opacity: 1;
+  transform: none;
+  filter: none;
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--slow) var(--spring),
+    filter var(--med) var(--ease);
+}
+
+/* see-through bars: the menu is glass (a blur of what's behind, drawn by
+   the helper under this window) with a tint. Glass can only follow a
+   rectangle, so the menu unrolls down from its top edge instead of
+   fading and zooming; the rows still cascade in. */
+:root[data-see-through='1'] .menu {
+  background: rgb(8 8 8 / 52%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 20%),
+    inset 0 1px 0 rgb(255 255 255 / 8%);
+  opacity: 1;
+  transform: none;
+  filter: none;
+  clip-path: inset(-2px -2px calc(100% + 2px) -2px round 10px);
+  transition: clip-path 180ms cubic-bezier(0.5, 0, 0.75, 0);
+}
+:root[data-see-through='1'] .menu.open {
+  clip-path: inset(-2px round 10px);
+  transition: clip-path 320ms var(--ease);
+}
+
+/* rows cascade in when the menu opens */
+.menu .menu-row,
+.menu .menu-head,
+.menu .menu-label,
+.menu .menu-note,
+.menu .menu-link {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--med) var(--ease),
+    background var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.menu.open .menu-row,
+.menu.open .menu-head,
+.menu.open .menu-label,
+.menu.open .menu-note,
+.menu.open .menu-link {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(40ms + var(--n, 0) * 25ms), calc(40ms + var(--n, 0) * 25ms), 0s, 0s;
+}
+
+.menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 6px;
+}
+
+.menu-label {
+  padding: 8px 6px 4px;
+  font-family: var(--pixel);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.menu-label.inline {
+  padding: 0;
+  color: var(--fg);
+}
+
+.menu-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  color: var(--dim);
+}
+
+.menu-note.warn {
+  color: var(--fg);
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: rgb(255 255 255 / 12%);
+}
+
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  box-sizing: border-box;
+}
+
+/* clickable rows invert on hover, like the bar */
+.menu-row.clickable:hover,
+.menu-link:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.menu-row.clickable:hover .sig i {
+  background: var(--on-accent);
+}
+
+.menu-row.clickable:hover .sig i:not(.on) {
+  background: color-mix(in srgb, var(--on-accent) 25%, transparent);
+}
+
+.menu-row.clickable:hover .lock {
+  stroke: var(--on-accent);
+}
+
+.menu-row.clickable:hover .tag {
+  border-color: var(--on-accent);
+}
+
+.menu-row.clickable:hover .eq i {
+  background: var(--on-accent);
+}
+
+.menu-row.clickable:active,
+.menu-link:active {
+  transform: scale(0.98);
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row-title .eq {
+  height: 7px;
+}
+
+.menu-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: 5px;
+  box-sizing: border-box;
+  color: var(--dim);
+}
+
+.menu-link:hover .menu-link-arrow {
+  transform: translate(2px, -2px);
+}
+
+.menu-link-arrow {
+  font-size: 10px;
+  transition: transform var(--fast) var(--spring);
+}
+
+/* app icon / mute button */
+.app-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 5px;
+  transition:
+    transform var(--fast) var(--spring),
+    opacity var(--fast) ease,
+    filter var(--fast) ease;
+}
+
+.app-icon:hover {
+  transform: scale(1.12);
+}
+
+.app-icon:active {
+  transform: scale(0.9);
+}
+
+.app-icon img {
+  width: 18px;
+  height: 18px;
+}
+
+.app-icon.muted {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+
+/* a slash across muted app icons */
+.app-icon::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 50%;
+  height: 1.5px;
+  background: var(--fg);
+  transform: rotate(-45deg) scaleX(0);
+  transition: transform var(--med) var(--spring);
+}
+
+.app-icon.muted::after {
+  transform: rotate(-45deg) scaleX(1);
+}
+
+.app-icon.speaker.muted::after {
+  display: none;
+}
+
+.app-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--fg);
+  border-radius: 4px;
+  font-family: var(--pixel);
+  font-size: 9px;
+}
+
+/* menu slider */
+.mslider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pref-row .mslider {
+  flex: none;
+  width: 130px;
+}
+
+.mslider-track {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border: 1px solid var(--fg);
+  border-radius: 1px;
+  padding: 1px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.mslider-track::before {
+  content: '';
+  position: absolute;
+  inset: -8px -4px;
+}
+
+.mslider-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--med) var(--ease);
+}
+
+.mslider-knob {
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 10px;
+  margin: -5px 0 0 -2px;
+  background: var(--fg);
+  box-shadow: 0 0 0 1.5px #050505;
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition:
+    left var(--med) var(--ease),
+    opacity var(--fast) ease,
+    transform var(--med) var(--spring);
+}
+
+.mslider:hover .mslider-knob,
+.mslider.dragging .mslider-knob {
+  opacity: 1;
+  transform: none;
+}
+
+.mslider.dragging .mslider-fill,
+.mslider.dragging .mslider-knob {
+  transition: none;
+}
+
+.mslider.muted .mslider-fill {
+  opacity: 0.35;
+}
+
+.mslider-num {
+  display: inline-flex;
+  justify-content: flex-end;
+  min-width: 3ch;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* toggle switch */
+.toggle {
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border: 1px solid var(--fg);
+  border-radius: 3px;
+  box-sizing: border-box;
+  transition: background var(--med) var(--ease);
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--fg);
+  transition:
+    transform var(--med) var(--spring),
+    background var(--med) var(--ease),
+    width var(--fast) var(--ease);
+}
+
+.toggle:active .toggle-knob {
+  width: 11px;
+}
+
+.toggle.on {
+  background: var(--accent);
+}
+
+.toggle.on {
+  border-color: var(--accent);
+}
+.toggle.on .toggle-knob {
+  background: var(--on-accent);
+  transform: translateX(12px);
+}
+
+.toggle.on:active .toggle-knob {
+  transform: translateX(9px);
+}
+
+.toggle.disabled {
+  opacity: 0.35;
+}
+
+/* wifi + bluetooth rows */
+.net-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.net-row.current {
+  font-weight: 600;
+}
+
+.check {
+  width: 10px;
+  font-size: 10px;
+}
+
+.sig {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+}
+
+.sig i {
+  width: 2px;
+  background: rgb(255 255 255 / 22%);
+  transition: background var(--fast) ease;
+}
+
+.sig i.on {
+  background: var(--fg);
+}
+
+.lock {
+  width: 8px;
+  height: 10px;
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.2;
+}
+
+.tag {
+  padding: 0 4px;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 3px;
+  font-family: var(--pixel);
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 11px;
+}
+
+.mini-btn {
+  padding: 2px 6px;
+  border: 1px solid var(--fg);
+  border-radius: 3px;
+  font-size: 10px;
+  transition:
+    background var(--fast) ease,
+    color var(--fast) ease,
+    transform var(--fast) var(--spring);
+}
+
+.mini-btn:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.mini-btn:active {
+  transform: scale(0.94);
+}
+
+.mini-btn[disabled] {
+  opacity: 0.35;
+}
+
+.net-wrap.asking > .menu-row:not(:hover) {
+  background: rgb(255 255 255 / 8%);
+}
+
+/* password field slides open under the network */
+.pw-row {
+  display: flex;
+  gap: 6px;
+  padding: 4px 6px 6px 6px;
+  animation: pw-in var(--med) var(--ease) both;
+}
+
+@keyframes pw-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+    clip-path: inset(0 0 100% 0);
+  }
+}
+
+.pw-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--fg);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  outline: none;
+  user-select: text;
+}
+
+.pw-row input:focus {
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 20%);
+}
+
+/* loading dots */
+.dots {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.dots i {
+  width: 3px;
+  height: 3px;
+  background: currentColor;
+  animation: dot 1s ease-in-out infinite;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes dot {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* keyboard layout */
+.kbd-code {
+  font-family: var(--pixel);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+
+.kbd-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 18px;
+  flex: none;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: var(--pixel);
+  font-size: 8px;
+}
+
+.kbd-row.on .kbd-badge {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.kbd-row:hover.on .kbd-badge {
+  background: #000;
+  color: var(--fg);
+}
+
+.row-sub {
+  font-size: 10px;
+  color: var(--dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.menu-row.clickable:hover .row-sub {
+  color: rgb(0 0 0 / 55%);
+}
+
+/* the pill steps aside while hovered */
+.shell.pill-away .mini {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.92);
+  filter: blur(3px);
+  transition:
+    opacity 120ms ease,
+    transform 160ms var(--ease),
+    filter 120ms ease;
+}
+
+/* clock: opens the notification panel; dot when something's unread */
+.clock {
+  position: relative;
+}
+
+.unread-dot {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 4px;
+  height: 4px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scale(0);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--med) var(--spring);
+}
+
+.clock.has-unread .unread-dot {
+  opacity: 1;
+  transform: none;
+  /* a few pulses to catch your eye, then it just stays lit */
+  animation: pulse 1.2s ease-in-out 6 alternate;
+}
+
+.clock.center-open::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 12px;
+  height: 2px;
+  margin-left: -6px;
+  background: var(--fg);
+}
+
+/* app menu */
+.app-path {
+  display: block;
+  padding-top: 0;
+  font-size: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+/* End task and friends: red, so they never look like an ordinary row */
+.menu-row.danger {
+  color: var(--danger);
+}
+.menu-row.danger:hover {
+  background: var(--danger);
+  color: #fff;
+  box-shadow: none;
+}
+
+/* dragging a tray icon */
+.drag-item {
+  z-index: 3;
+  scale: 1.15;
+  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 60%));
+  cursor: grabbing;
+}
+
+/* ───────────────────────── weather card ───────────────────────── */
+.wx-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px 8px;
+}
+
+.wx-big-glyph {
+  font-size: 30px;
+  line-height: 1;
+  animation: wx-float 3.5s ease-in-out infinite;
+}
+
+@keyframes wx-float {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.wx-temp {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.wx-now-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wx-cond {
+  font-weight: 600;
+}
+
+.wx-sub {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.wx-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 0 4px 8px;
+}
+
+.wx-stats span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 5%);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.wx-stats i {
+  font-style: normal;
+  font-family: var(--pixel);
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.wx-hours {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 4px;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+}
+
+.wx-hour {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  animation: wx-in 420ms var(--ease) backwards;
+  animation-delay: calc(80ms + var(--n) * 25ms);
+}
+
+.wx-hour i {
+  font-style: normal;
+  color: var(--dim);
+  font-size: 9px;
+}
+
+.wx-hour b {
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.wx-hour em {
+  font-style: normal;
+  font-size: 8px;
+  color: var(--dim);
+}
+
+@keyframes wx-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+.wx-days {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 4px 0;
+}
+
+.wx-day {
+  display: grid;
+  grid-template-columns: 44px 18px 30px 30px 1fr 30px;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  animation: wx-in 420ms var(--ease) backwards;
+  animation-delay: calc(160ms + var(--n) * 35ms);
+}
+
+.wx-day b {
+  font-weight: 400;
+  text-align: center;
+}
+
+.wx-rain {
+  font-size: 9px;
+  color: var(--dim);
+}
+
+.wx-lo {
+  color: var(--dim);
+  text-align: right;
+}
+
+.wx-hi {
+  text-align: right;
+}
+
+.wx-range {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 10%);
+}
+
+.wx-range span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--fg);
+}
+
+/* ───────────────────────── power saving ─────────────────────────
+   Whatever is out of sight stops animating: the full bar while it's
+   tucked into the pill, and the pill while the full bar is out. */
+.shell.is-mini .bar *,
+.shell.is-mini .bar *::before,
+.shell.is-mini .bar *::after,
+.shell.is-expanding .bar *,
+.shell.is-expanding .bar *::before,
+.shell.is-expanding .bar *::after,
+.shell.is-full .mini *,
+.shell.is-full .mini *::before,
+.shell.is-full .mini *::after,
+.shell.pill-away .mini *,
+.shell.pill-away .mini *::before,
+.shell.pill-away .mini *::after,
+.shell.pill-hidden .mini *,
+.shell.pill-hidden .mini *::before,
+.shell.pill-hidden .mini *::after {
+  animation-play-state: paused !important;
+}
+
+/* ───────────────────────── brightness ───────────────────────── */
+/* The one splash of colour in the bar: a warm yellow sun whose glow grows
+   with the brightness (--sun goes 0..1). */
+.sun-ico {
+  overflow: visible;
+  filter: drop-shadow(0 0 calc(1px + var(--sun) * 2.5px) rgb(255 196 40 / calc(0.35 + var(--sun) * 0.55)));
+  transition:
+    transform var(--med) var(--spring),
+    filter var(--med) ease;
+}
+.sun-ico .sun-core {
+  fill: #ffd84a;
+}
+.sun-ico .ray {
+  fill: #ffc21f;
+  opacity: 0.18;
+  transition: opacity var(--fast) ease;
+}
+.sun-ico .ray.on {
+  opacity: 1;
+}
+.bright:hover .sun-ico,
+.bright.dragging .sun-ico {
+  transform: rotate(45deg) scale(1.08);
+}
+/* The hover highlight is an inverting (difference) layer, which would turn
+   the yellow sun blue. So under it we paint the sun in the *opposite*
+   colours, which the highlight flips back into a deep amber on white. */
+.sun-ico .sun-core,
+.sun-ico .ray {
+  transition:
+    opacity var(--fast) ease,
+    fill var(--fast) ease;
+}
+.bar .bright:hover .sun-ico {
+  filter: drop-shadow(0 0 calc(1px + var(--sun) * 2px) rgb(15 105 255 / calc(0.25 + var(--sun) * 0.4)));
+}
+.bar .bright:hover .sun-core {
+  fill: #0f57ff;
+}
+.bar .bright:hover .ray {
+  fill: #1f6fff;
+}
+
+/* blackout choices: a little "screen" swatch, the awake one has a
+   blinking cursor-dot to say "still on" */
+.blackout-row {
+  align-items: center;
+}
+.blackout-swatch {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 18px;
+  margin-right: 10px;
+  border-radius: 3px;
+  background: #000;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 55%),
+    inset 0 0 0 2px #000;
+  transition: transform var(--med) var(--spring);
+}
+.blackout-row:hover .blackout-swatch {
+  transform: scale(1.12);
+}
+.blackout-swatch.awake i {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 3px;
+  height: 3px;
+  background: var(--fg);
+}
+.blackout-row:hover .blackout-swatch.awake i {
+  animation: pulse 0.8s steps(2) infinite;
+}
+.blackout-row[disabled] {
+  opacity: 0.4;
+}
+
+/* ───────── Wi-Fi / Bluetooth extras ───────── */
+.row-x {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-right: -2px;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 1;
+  color: inherit;
+  opacity: 0;
+  transition:
+    opacity var(--fast) ease,
+    background var(--fast) ease,
+    transform var(--fast) var(--spring);
+}
+
+.menu-row:hover .row-x,
+.net-wrap.asking .row-x {
+  opacity: 0.55;
+}
+
+.menu-row .row-x:hover {
+  opacity: 1;
+  background: rgb(0 0 0 / 14%);
+}
+
+.net-row.current .row-x:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
+.row-x:active {
+  transform: scale(0.85);
+}
+
+.confirm-row {
+  align-items: center;
+}
+
+.confirm-text {
+  flex: 1;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.mini-btn.ghost {
+  border-color: rgb(255 255 255 / 35%);
+  color: var(--dim);
+}
+
+.pw-err {
+  padding: 2px 6px 0;
+  font-size: 10px;
+  animation: pw-in var(--med) var(--ease) both, shake 360ms ease 1;
+}
+
+.pw-row input.bad {
+  border-style: dashed;
+}
+
+@keyframes shake {
+  20%, 60% { transform: translateX(-3px); }
+  40%, 80% { transform: translateX(3px); }
+}
+
+.dev-glyph {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+
+.dev-row.connected .dev-glyph {
+  opacity: 1;
+}
+
+.dev-row .row-title {
+  display: block;
+}
+
+.dev-row.connected .row-sub {
+  color: var(--fg);
+}
+
+.menu-row.clickable.connected:hover .row-sub {
+  color: #000;
+}
+
+.menu-row[disabled] {
+  opacity: 0.35;
+}
+
+.add-row {
+  color: var(--dim);
+}
+
+.add-plus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1px dashed currentColor;
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.menu-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+  transition: transform var(--fast) var(--spring);
+}
+
+.menu-back:hover {
+  transform: translateX(-2px);
+}
+
+/* ───────── hidden pill (by hand, or while gaming) ───────── */
+.shell.is-mini.pill-hidden .mini {
+  opacity: 0;
+  transform: translateY(-14px) scale(0.85);
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+/* ───────── airplane + hide-pill buttons ───────── */
+.plane {
+  padding: 0 6px;
+}
+
+.plane-ico {
+  width: 13px;
+  height: 13px;
+  opacity: 0.55;
+  transition:
+    opacity var(--fast) ease,
+    transform var(--med) var(--spring);
+}
+
+.plane.on .plane-ico {
+  opacity: 1;
+  transform: rotate(45deg);
+}
+
+.plane:hover .plane-ico {
+  opacity: 1;
+}
+
+.pill-btn {
+  padding: 0 6px;
+}
+
+.pill-ico {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+.pill-ico .pill-shape {
+  opacity: 0.55;
+  transition: opacity var(--fast) ease;
+}
+
+.pill-btn:hover .pill-shape {
+  opacity: 1;
+}
+
+.pill-ico .pill-slash {
+  stroke-dasharray: 15;
+  stroke-dashoffset: 15;
+  transition: stroke-dashoffset var(--med) var(--ease);
+}
+
+.pill-btn.on .pill-slash {
+  stroke-dashoffset: 0;
+}
+
+.pill-btn.on .pill-shape {
+  stroke-dasharray: 2 2;
+}
+
+/* ───────── power / RAM card ───────── */
+.power-card {
+  gap: 5px;
+}
+
+.power-num {
+  display: inline-flex;
+  justify-content: flex-end;
+  min-width: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.power-card.hot .power-num {
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+/* stats menu */
+.stat-row {
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+
+.stat-label {
+  width: 28px;
+  flex: none;
+  font-family: var(--pixel);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.stat-row .row-title {
+  justify-content: space-between;
+}
+
+.stat-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.stat-val {
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-track {
+  display: block;
+  height: 5px;
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: 1px;
+  padding: 1px;
+}
+
+.stat-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--slow) var(--ease);
+}
+
+.stat-row.hot .stat-fill {
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+.stat-temp {
+  width: 30px;
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-temp.none {
+  color: var(--dim);
+}
+
+.stat-temp.hot {
+  font-weight: 700;
+}
+
+.stat-line {
+  justify-content: space-between;
+  min-height: 22px;
+}
+
+/* battery menu */
+.batt-big {
+  gap: 10px;
+  padding-top: 2px;
+  padding-bottom: 6px;
+}
+
+.batt-big .batt {
+  zoom: 1.4;
+}
+
+.batt-time {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* airplane confirmation */
+.confirm-note {
+  display: block;
+  color: var(--fg);
+  line-height: 1.45;
+}
+
+.confirm-btns {
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.mini-btn.strong {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.mini-btn.strong:hover {
+  background: transparent;
+  color: var(--fg);
+}
+
+/* ───────── sound output picker ───────── */
+.out-pick {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: -2px -5px 0;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--fg);
+  text-align: left;
+  transition: background var(--fast) ease;
+}
+
+.out-pick:not([disabled]):hover,
+.out-pick.open {
+  background: rgb(255 255 255 / 12%);
+}
+
+.out-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.out-caret {
+  flex: none;
+  font-size: 9px;
+  opacity: 0.6;
+  transition: transform var(--med) var(--spring);
+}
+
+.out-pick.open .out-caret {
+  transform: rotate(180deg);
+}
+
+.out-list {
+  margin: 2px 0 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+  animation: pw-in var(--med) var(--ease) both;
+}
+
+.out-row .net-name {
+  font-size: 11px;
+}
+
+/* ───────── power draw + low battery colours ─────────
+   draw: under 17 W normal, 17-30 W yellow, over 30 W red; battery at 20%
+   or less red. Under the bar's inverting hover highlight the opposite
+   colour is painted so it flips back to amber / red on white. */
+.mini-watts,
+.mini-left {
+  font-variant-numeric: tabular-nums;
+  transition: color var(--med) ease;
+}
+.w-warn.mini-watts,
+.power-card.w-warn .power-num,
+.stat-val.w-warn {
+  color: #ffc93d;
+}
+.w-hot.mini-watts,
+.power-card.w-hot .power-num,
+.stat-val.w-hot {
+  color: #ff4b3e;
+}
+.power-card .power-num {
+  transition: color var(--med) ease;
+}
+.batt-low {
+  color: #ff4b3e;
+}
+.batt-low .batt {
+  border-color: #ff4b3e;
+}
+.batt-low .batt::after,
+.batt-low .batt-fill {
+  background: #ff4b3e;
+}
+.bar .power-card.w-warn:hover .power-num {
+  color: #3d6cff;
+}
+.bar .power-card.w-hot:hover .power-num,
+.bar .battery.batt-low:hover {
+  color: #37e1e1;
+}
+.bar .battery.batt-low:hover .batt {
+  border-color: #37e1e1;
+}
+.bar .battery.batt-low:hover .batt::after,
+.bar .battery.batt-low:hover .batt-fill {
+  background: #37e1e1;
+}
+
+/* ───────── power button + menu ───────── */
+.power-ico {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  transition: transform var(--med) var(--spring);
+}
+.power-btn:hover .power-ico,
+.power-btn.active .power-ico {
+  transform: scale(1.12);
+}
+.power-btn:active .power-ico {
+  transform: scale(0.88);
+}
+.sys-row {
+  gap: 10px;
+}
+.sys-glyph {
+  width: 14px;
+  flex: none;
+  text-align: center;
+  opacity: 0.6;
+}
+.sys-row.armed {
+  background: var(--accent);
+  color: var(--on-accent);
+  animation: sys-armed 900ms ease-in-out infinite alternate;
+}
+.sys-row.armed .sys-glyph {
+  opacity: 1;
+}
+@keyframes sys-armed {
+  to {
+    background: color-mix(in srgb, var(--accent) 78%, transparent);
+  }
+}
+
+/* ───────── cover art (full bar + pill) ───────── */
+.cover {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 8%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 16%);
+}
+.cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: cover-in 420ms var(--ease) both;
+}
+@keyframes cover-in {
+  from {
+    opacity: 0;
+    transform: scale(1.25);
+    filter: blur(2px);
+  }
+}
+/* a song's cover: a slow turn in 3D while it plays (stepped by the page,
+   see spinTick: a CSS animation would redraw 60 times a second) */
+.cover.spin {
+  transform: perspective(70px) rotateY(0deg);
+  will-change: transform;
+}
+/* light catching it as it turns (a wide strip sliding across: moved, not
+   repainted, so it costs next to nothing while music plays) */
+.cover.spin::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 300%;
+  background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 28%) 50%, transparent 70%);
+  transform: translateX(calc(var(--sheen, 0) * 100% - 66.667%));
+  will-change: transform;
+  pointer-events: none;
+}
+/* no cover: the playing app's own icon, as it is */
+.cover.app-ico {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+.cover.app-ico img {
+  object-fit: contain;
+}
+.mini .cover {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+/* under the bar's inverting highlight, paint the picture inverted so it
+   comes out in its real colours */
+.bar .media:hover .cover img {
+  filter: invert(1);
+}
+
+/* ───────── weather: living background + temperature colours ───────── */
+.menu-weather {
+  overflow: hidden;
+}
+.wx {
+  position: relative;
+  isolation: isolate;
+}
+.wx-sky {
+  position: absolute;
+  inset: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+  z-index: -1;
+  pointer-events: none;
+  animation: sky-in 700ms ease both;
+}
+@keyframes sky-in {
+  from {
+    opacity: 0;
+  }
+}
+.wx-temp,
+.wx-hour span,
+.wx-lo,
+.wx-hi,
+.wtemp {
+  transition: color 600ms ease;
+}
+.wx-lo {
+  opacity: 0.8;
+}
+/* the stat boxes stay readable over rain and lightning */
+.wx-stats span {
+  background: rgb(0 0 0 / 28%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
+}
+.wtemp {
+  display: inline-flex;
+  color: var(--tc, inherit);
+}
+.bar .weather:hover .wtemp {
+  color: var(--tci, inherit);
+}
+
+/* tray icons are drawn for a dark taskbar: let them invert too */
+
+/* the cover under the inverting hover highlight */
+
+/* the swatches show their real colours */
+
+/* sun, warnings and low battery on white (pre-inverted; under the hover
+   highlight the colour shows as written) */
+
+/* ───────── settings button ───────── */
+.gear-ico {
+  width: 13px;
+  height: 13px;
+  fill: var(--fg);
+  transition: transform var(--slow) var(--spring);
+}
+.settings-btn:hover .gear-ico {
+  transform: rotate(90deg);
+}
+.settings-btn:active .gear-ico {
+  transform: rotate(90deg) scale(0.86);
+}
+
+/* ───────── narrow screens ─────────
+   (a 1920×1080 laptop at 150% scaling is only 1280 wide, at 175% about
+   1100.) The least needed bits step aside first, so the rest never gets
+   cut off and the song in the middle keeps some room. */
+@media (max-width: 1280px) {
+  .bar .clock-date {
+    display: none;
+  }
+}
+@media (max-width: 1120px) {
+  .bar .power-card {
+    display: none;
+  }
+  .bar .app-name {
+    max-width: 130px;
+    overflow: hidden;
+  }
+  .bar .app-name > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 980px) {
+  .bar .kbd {
+    display: none;
+  }
+  .bar .app-name {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .bar .weather {
+    display: none;
+  }
+}
+
+/* ───────────────────────── timers ───────────────────────── */
+.timer-ico {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.timer-ico .fill.sand {
+  stroke: none;
+}
+.mini .timer-ico {
+  width: 11px;
+  height: 11px;
+}
+.mini-timer {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mini-timer.paused {
+  opacity: 0.6;
+}
+.timer-paused {
+  font-size: 8px;
+}
+.timer-more {
+  font-size: 8px;
+  opacity: 0.6;
+}
+/* time's up: the pill's timer blinks, the card's hourglass shakes */
+.mini-timer.done,
+.item.timers.done {
+  animation: timer-blink 1s steps(2, jump-none) infinite;
+}
+@keyframes timer-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.timer-ring svg {
+  width: 18px;
+  height: 18px;
+  animation: timer-shake 1.2s var(--ease) infinite;
+}
+@keyframes timer-shake {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0);
+  }
+  10%,
+  30%,
+  50% {
+    transform: rotate(-14deg);
+  }
+  20%,
+  40% {
+    transform: rotate(14deg);
+  }
+}
+.mini.big.big-timer {
+  cursor: pointer;
+}
+.item.timers {
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.item.timers.paused {
+  opacity: 0.6;
+}
+.timer-row {
+  gap: 6px;
+}
+.timer-row .timer-ico {
+  flex: none;
+}
+.timer-clock {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.timer-row.done .timer-clock {
+  animation: timer-blink 1s steps(2, jump-none) infinite;
+}
+.timer-row.paused .timer-clock {
+  opacity: 0.6;
+}
+.timer-track {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 3px;
+  background: rgb(255 255 255 / 14%);
+}
+.timer-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--fg);
+  transition: width 1s linear;
+}
+.menu-note.small {
+  font-size: 9.5px;
+}
+.timer-ring .timer-ico {
+  stroke-width: 1.7;
+}
+
+/* ───────────────────────── boot (see Boot in app.jsx) ───────────────────────── */
+.boot {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--band);
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* the band switches on like a CRT: a line across the middle, then it opens */
+.shell.booting .bar {
+  animation: boot-band 520ms cubic-bezier(0.6, 0, 0.2, 1) both;
+}
+@keyframes boot-band {
+  0% {
+    clip-path: inset(calc(var(--band) / 2 - 1px) 50% calc(100% - var(--band) / 2 - 1px) 50%);
+  }
+  45% {
+    clip-path: inset(calc(var(--band) / 2 - 1px) 0 calc(100% - var(--band) / 2 - 1px) 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.boot-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: #fff;
+  box-shadow: 0 0 8px 1px rgb(255 255 255 / 70%);
+  transform: scaleX(0);
+  animation: boot-line 520ms cubic-bezier(0.6, 0, 0.2, 1) forwards;
+}
+@keyframes boot-line {
+  45% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1) scaleY(10);
+    opacity: 0;
+  }
+}
+.boot-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  animation: boot-flash 420ms ease-out 240ms forwards;
+}
+@keyframes boot-flash {
+  0% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/* the name types out, the cursor blinks, then it all glitches away */
+.boot-word {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5px;
+  font-family: var(--pixel);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--fg);
+  animation: boot-out 260ms steps(4, end) 1080ms forwards;
+}
+.boot-ch {
+  opacity: 0;
+  animation: boot-type 1ms linear forwards;
+  animation-delay: calc(470ms + var(--k) * 42ms);
+}
+@keyframes boot-type {
+  to {
+    opacity: 1;
+  }
+}
+.boot-cursor {
+  width: 7px;
+  height: 11px;
+  margin-left: 3px;
+  background: var(--fg);
+  opacity: 0;
+  animation:
+    boot-type 1ms linear calc(470ms + var(--k) * 42ms) forwards,
+    boot-blink 300ms steps(1, end) calc(500ms + var(--k) * 42ms) infinite;
+}
+@keyframes boot-blink {
+  50% {
+    visibility: hidden;
+  }
+}
+@keyframes boot-out {
+  0% {
+    transform: none;
+    opacity: 1;
+  }
+  25% {
+    transform: translateX(-4px) skewX(-12deg);
+    clip-path: inset(0 0 55% 0);
+  }
+  50% {
+    transform: translateX(5px);
+    clip-path: inset(40% 0 0 0);
+    opacity: 0.8;
+  }
+  75% {
+    transform: translateX(-2px) scaleX(1.3);
+    clip-path: inset(48% 0 48% 0);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scaleX(1.6);
+    clip-path: inset(50% 0 50% 0);
+    opacity: 0;
+  }
+}
+/* the bar's items come in once the name has gone (and anything that isn't
+   an item, like the tray's icons, waits for then too) */
+.shell.booting .item {
+  animation-delay: calc(1250ms + var(--i, 0) * 22ms);
+}
+.shell.booting .bar .side,
+.shell.booting .bar .center {
+  animation: boot-wait 1ms linear 1250ms backwards;
+}
+@keyframes boot-wait {
+  from {
+    opacity: 0;
+  }
+}
+.shell.booting .mini {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot {
+    display: none;
+  }
+  .shell.booting .bar {
+    animation: none;
+  }
+  .shell.booting .item {
+    animation-delay: 0ms;
+  }
+}
+
+/* ───────────────────────── downloads (Free Download Manager) on the pill ───────────────────────── */
+.mini-dl {
+  position: relative;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dl-ico {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mini .dl-ico {
+  width: 11px;
+  height: 11px;
+}
+.dl-ico .dl-arrow {
+  animation: dl-bob 1.4s ease-in-out infinite;
+}
+@keyframes dl-bob {
+  50% {
+    transform: translateY(1.5px);
+  }
+}
+/* a hairline under it fills up as it goes */
+.dl-track {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: -3px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 18%);
+  overflow: hidden;
+}
+.dl-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--fg);
+  transform-origin: left;
+  transform: scaleX(var(--p, 0));
+  transition: transform 1.4s linear;
+}
+
+/* ---- a download's state changes: little animations (pill, bar item) ---- */
+.dl-word,
+.dls-word {
+  font-family: var(--pixel);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mini-dl.flash {
+  animation: dl-in 260ms var(--ease) both;
+}
+@keyframes dl-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+/* done: the tick draws itself, the line fills and glows */
+.dl-done .dl-check,
+.flash.dl-done .dl-check {
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+  animation: dl-draw 420ms var(--ease) 80ms forwards;
+}
+@keyframes dl-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.mini-dl.dl-done .dl-track::after {
+  transition: none;
+  animation: dl-fill 500ms var(--ease) both, dl-glow 900ms ease-out 450ms 2;
+}
+@keyframes dl-fill {
+  from {
+    transform: scaleX(var(--p0, 0.6));
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes dl-glow {
+  50% {
+    box-shadow: 0 0 6px 1px var(--fg);
+  }
+}
+/* removed: the x snaps in, the line drains away, it all fades */
+.flash.dl-canceled .dl-x {
+  transform-origin: 8px 8px;
+  animation: dl-snap 320ms var(--spring) both;
+}
+@keyframes dl-snap {
+  from {
+    transform: rotate(-90deg) scale(0.3);
+    opacity: 0;
+  }
+}
+.mini-dl.dl-canceled .dl-track::after {
+  transition: none;
+  animation: dl-drain 700ms var(--ease) 150ms forwards;
+}
+@keyframes dl-drain {
+  from {
+    transform: scaleX(var(--p, 0));
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.mini-dl.dl-canceled .dl-word {
+  text-decoration: line-through;
+  animation: dl-fade 600ms ease 1300ms forwards;
+}
+@keyframes dl-fade {
+  to {
+    opacity: 0.3;
+  }
+}
+/* paused: the two bars drop in, the line holds still, dimmer */
+.flash.dl-paused .dl-pause {
+  stroke-dasharray: 10;
+  animation: dl-drop 380ms var(--spring) both;
+}
+@keyframes dl-drop {
+  from {
+    stroke-dashoffset: 10;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.mini-dl.dl-paused .dl-track {
+  opacity: 0.5;
+}
+/* failed: the ! shakes and blinks */
+.flash.dl-failed .dl-ico {
+  animation: dl-shake 500ms ease both, timer-blink 1s steps(2, jump-none) 500ms 2;
+}
+@keyframes dl-shake {
+  20%,
+  60% {
+    transform: translateX(-2px);
+  }
+  40%,
+  80% {
+    transform: translateX(2px);
+  }
+}
+/* back to going: the arrow drops in again */
+.flash.dl-downloading .dl-arrow {
+  animation: dl-bob 1.4s ease-in-out infinite, dl-in 260ms var(--ease) both;
+}
+
+/* the downloads item on the top bar */
+.item.dls {
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.item.dls .dl-ico {
+  width: 13px;
+  height: 13px;
+}
+.item.dls.flash {
+  animation: dl-in 260ms var(--ease) both;
+}
+.dls-speed {
+  font-size: 10px;
+  opacity: 0.6;
+}
+.item.dls.dl-paused,
+.item.dls.dl-canceled {
+  opacity: 0.7;
+}
+.big-dl .dl-done-icon .dl-ico {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+}
+.mini.big.big-dl {
+  cursor: pointer;
+}
+/* a window of Pane Killer's starting (the tour, the settings) */
+.opening-icon {
+  display: grid;
+  place-items: center;
+}
+.opening-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.opening-dots i {
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  animation: opening-dot 0.9s ease-in-out infinite;
+}
+.opening-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.opening-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes opening-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* the downloads menu */
+.dl-row {
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px;
+}
+.dl-row-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 18px;
+}
+.dl-row-ico .dl-ico {
+  width: 14px;
+  height: 14px;
+}
+.dl-name {
+  justify-content: space-between;
+  gap: 8px;
+}
+.dl-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dl-pct {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dl-name .tag {
+  flex: none;
+}
+.dl-bar {
+  position: relative;
+  display: block;
+  height: 3px;
+  margin: 1px 0;
+  background: rgb(255 255 255 / 14%);
+  overflow: hidden;
+}
+.dl-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--fg);
+  transition: width 1.4s linear;
+}
+.dl-row.dl-paused .dl-bar i,
+.dl-row.dl-failed .dl-bar i {
+  opacity: 0.45;
+}
+.dl-row.dl-downloading .dl-bar i::after {
+  /* a light running along the part that's done */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 70%), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: dl-sheen 1.6s linear infinite;
+}
+@keyframes dl-sheen {
+  from {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+.dl-row.dl-canceled .dl-name-text {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.dl-row .row-sub {
+  font-variant-numeric: tabular-nums;
+}
+.dl-row .mini-btn {
+  flex: none;
+  align-self: center;
+}
+.dl-row .mini-btn.dl-hide {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  opacity: 0.7;
+}
+.dl-row .mini-btn.dl-hide:hover {
+  opacity: 1;
+}

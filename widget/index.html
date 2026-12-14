@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <link rel="stylesheet" type="text/css" href="../shared/fonts.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Silkscreen&display=swap"
+    />
+    <link rel="stylesheet" type="text/css" href="./styles.css" />
+  </head>
+  <body>
+    <div
+      id="boot"
+      style="position:fixed;top:0;left:0;right:0;height:26px;z-index:99;background:#000;color:#fff;font:11px Consolas,monospace;display:flex;align-items:center;padding:0 10px;white-space:nowrap;overflow:hidden"
+    >
+      retro bar: loading…
+    </div>
+    <div id="root"></div>
+    <script>
+      (function () {
+        var boot = document.getElementById('boot');
+        function show(msg) {
+          if (!boot) return;
+          boot.style.background = '#fff';
+          boot.style.color = '#000';
+          boot.textContent = 'retro bar error: ' + msg;
+        }
+        window.__bootError = show;
+        window.addEventListener('error', function (e) {
+          show((e.message || 'unknown') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          show('promise: ' + ((e.reason && (e.reason.message || e.reason)) || 'unknown'));
+        });
+        setTimeout(function () {
+          if (document.getElementById('boot') && boot.textContent.indexOf('error') < 0)
+            show('script never started (couldn\'t load React/Babel/Zebar from the internet?)');
+        }, 10000);
+      })();
+    </script>
+    <script type="module" src="./app.js"></script>
+
+  </body>
+</html>

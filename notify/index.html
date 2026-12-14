@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" type="text/css" href="../shared/fonts.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Silkscreen&display=swap"
+    />
+    <link rel="stylesheet" type="text/css" href="./styles.css" />
+  </head>
+  <body>
+    <div id="boot">retro notifications: loading…</div>
+    <div id="root"></div>
+    <script>
+      setTimeout(function () {
+        var b = document.getElementById('boot');
+        if (b) b.textContent = 'retro notifications: script never started';
+      }, 10000);
+      window.addEventListener('error', function (e) {
+        var b = document.getElementById('boot');
+        if (b) b.textContent = 'retro notifications error: ' + e.message;
+      });
+    </script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

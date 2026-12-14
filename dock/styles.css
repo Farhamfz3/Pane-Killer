@@ -1,0 +1,852 @@
+/* ───────────────────────── theme ───────────────────────── */
+:root {
+  --accent: #f2f2f2;
+  --on-accent: #050505;
+  --accent-soft: rgb(242 242 242 / 28%);
+  --fg: #f2f2f2;
+  --dim: rgb(242 242 242 / 45%);
+  --danger: #ff453a;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --fast: 180ms;
+  --med: 320ms;
+  --slow: 600ms;
+  --font: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  --pixel: 'Silkscreen', var(--font);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 500;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+}
+
+button {
+  all: unset;
+  cursor: default;
+}
+
+#boot {
+  position: fixed;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #000;
+  font: 11px Consolas, monospace;
+}
+
+.crash {
+  position: fixed;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  background: #fff;
+  color: #000;
+  font-family: Consolas, monospace;
+}
+
+.shell {
+  position: relative;
+  height: 100%;
+}
+
+/* ───────────────────────── dock ───────────────────────── */
+/* The zone is the dock plus room above/around it for magnified icons and
+   labels; it's what the window gets clipped to while the dock is up. */
+.dock-zone {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 0 8px;
+  transition: transform 520ms cubic-bezier(0.2, 1.25, 0.4, 1);
+}
+
+/* slides up from below with a little overshoot */
+.shell.hidden .dock-zone {
+  transform: translateY(calc(100% + 20px));
+  transition: transform 260ms cubic-bezier(0.5, 0, 0.75, 0);
+}
+
+.dock {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--base) * 0.13);
+  /* fixed height: magnified icons rise out of the top instead of
+     stretching the background */
+  height: calc(var(--base) + 16px);
+  padding: 7px 10px 9px;
+  border-radius: 16px;
+  background:
+    /* faint scanlines for the retro feel */
+    repeating-linear-gradient(to bottom, rgb(255 255 255 / 2.5%) 0 1px, transparent 1px 3px),
+    rgb(6 6 6 / 82%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 16%),
+    inset 0 1px 0 rgb(255 255 255 / 10%),
+    0 14px 34px rgb(0 0 0 / 55%);
+  transition:
+    opacity var(--med) var(--ease),
+    filter var(--med) var(--ease),
+    height var(--med) var(--spring),
+    padding var(--med) var(--spring);
+}
+
+/* see-through bars: a blur of what's behind (drawn by the helper, under
+   this window) shows through a light tint */
+:root[data-see-through='1'] .dock {
+  /* Windows rounds the blur by 8 px (it can't follow any other shape), so
+     the dock's corners match it */
+  border-radius: 8px;
+  background:
+    repeating-linear-gradient(to bottom, rgb(255 255 255 / 2.5%) 0 1px, transparent 1px 3px),
+    rgb(6 6 6 / 38%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 20%),
+    inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+
+/* grows by one fixed step while you're on it */
+.dock.hovering {
+  height: calc(var(--base) + 24px);
+  padding-bottom: 12px;
+}
+
+.shell.hidden .dock {
+  opacity: 0.4;
+  transition: opacity var(--fast) ease 80ms;
+}
+
+/* pixel corner notches */
+.dock::before,
+.dock::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  width: 4px;
+  height: 4px;
+  border-top: 1px solid var(--fg);
+  opacity: 0.6;
+}
+
+.dock::before {
+  left: 14px;
+}
+
+.dock::after {
+  right: 14px;
+}
+
+.dock-sep {
+  align-self: center;
+  width: 1px;
+  height: calc(var(--base) * 0.8);
+  margin: 0 3px;
+  background: repeating-linear-gradient(to bottom, rgb(255 255 255 / 40%) 0 2px, transparent 2px 4px);
+}
+
+/* each item grows with --s (set every frame by the magnification loop) */
+.dock-item {
+  --s: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: var(--base);
+  height: var(--base);
+  flex: none;
+  animation: item-pop var(--slow) var(--spring) backwards;
+}
+
+@keyframes item-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.6);
+  }
+}
+
+.dock-icon {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
+  transition:
+    transform 260ms var(--spring),
+    filter var(--fast) ease;
+}
+
+/* Hover zoom: only the icon under the cursor grows and lifts up over its
+   neighbours; nothing else moves. */
+.dock-item:hover {
+  z-index: 3;
+}
+.dock:not(.menu-open) .dock-item:not(.drag-item):hover .dock-icon {
+  transform: translateY(-9px) scale(var(--mag, 1.4));
+}
+.dock:not(.menu-open) .dock-item:not(.drag-item):hover:active .dock-icon {
+  transform: translateY(-9px) scale(calc(var(--mag, 1.4) * 0.92));
+  filter: brightness(0.75);
+}
+
+/* Each icon's hover area runs down to the screen edge (and fills the gaps
+   between icons), so resting the cursor at the very bottom doesn't flicker. */
+.dock-item::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: 0;
+  bottom: -40px;
+}
+.dock:not(.menu-open) .dock-item:hover .dock-label {
+  bottom: calc(100% + var(--base) * (var(--mag, 1.4) - 1) + 18px); /* above the zoomed icon */
+}
+.dock-hit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 40px;
+}
+
+.dock-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+
+.dock-item:active .dock-icon {
+  transform: scale(0.88);
+  filter: brightness(0.7);
+}
+
+/* bounce while an app is starting */
+.dock-item.bouncing .dock-icon {
+  animation: bounce 0.75s cubic-bezier(0.3, 0, 0.4, 1) infinite;
+}
+
+@keyframes bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(-38%);
+  }
+  60% {
+    transform: translateY(-34%);
+  }
+}
+
+/* running indicator: a pixel square, a bar for the app you're in */
+.dock-dot {
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scale(0);
+  transition:
+    opacity var(--fast) ease,
+    transform var(--med) var(--spring),
+    width var(--med) var(--spring),
+    margin var(--med) var(--spring);
+}
+
+.dock-item.running .dock-dot {
+  opacity: 0.85;
+  transform: none;
+}
+
+.dock-item.active .dock-dot {
+  width: 12px;
+  height: 3px;
+  margin-left: -6px;
+  opacity: 1;
+}
+
+/* name label above the hovered icon */
+.dock-label {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #000;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 30%);
+  white-space: nowrap;
+  pointer-events: none;
+  translate: -50% 0;
+  transform-origin: bottom center;
+  animation: label-in var(--med) var(--spring) both;
+}
+
+.dock-label:empty {
+  display: none;
+}
+
+.dock-label::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  background: #000;
+  box-shadow: 1px 1px 0 rgb(255 255 255 / 30%);
+  transform: translateY(-2px) rotate(45deg);
+}
+
+@keyframes label-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.85);
+    filter: blur(2px);
+  }
+}
+
+/* our own pixel-art tiles (Start, Downloads, Bin) */
+.tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 22%;
+  background: linear-gradient(#141414, #050505);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 28%),
+    inset 0 1px 0 rgb(255 255 255 / 18%);
+}
+
+.tile .pix {
+  width: 56%;
+  height: 56%;
+  fill: var(--fg);
+}
+
+.tile-start {
+  background: var(--fg);
+}
+
+.tile-start .pix {
+  fill: #000;
+  transition: transform var(--slow) var(--spring);
+}
+
+.dock-item:hover .tile-start .pix {
+  transform: rotate(90deg);
+}
+
+.tile-letter {
+  font-family: var(--pixel);
+  font-size: calc(var(--base) * var(--s) * 0.4);
+}
+
+/* ───────────────────────── context menu ───────────────────────── */
+.ctx-catcher {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+}
+
+.ctx {
+  position: absolute;
+  z-index: 5;
+  padding: 6px;
+  border-radius: 8px;
+  background: #050505;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 16%),
+    0 -10px 30px rgb(0 0 0 / 55%);
+  transform-origin: var(--origin) bottom;
+  opacity: 0;
+  transform: translateY(8px) scale(0.95);
+  filter: blur(3px);
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--slow) var(--spring),
+    filter var(--med) var(--ease);
+}
+
+.ctx.open {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+.ctx-title {
+  padding: 4px 6px 6px;
+  font-family: var(--pixel);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ctx-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: rgb(255 255 255 / 12%);
+}
+
+.ctx-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: 5px;
+  box-sizing: border-box;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--med) var(--ease),
+    background var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.ctx.open .ctx-row {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(30ms + var(--n) * 22ms), calc(30ms + var(--n) * 22ms), 0s, 0s;
+}
+
+.ctx-row:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ctx-row:active {
+  transform: scale(0.98);
+}
+
+.ctx-row.disabled {
+  opacity: 0.35 !important;
+}
+
+.ctx-row.disabled:hover {
+  background: none;
+  color: var(--fg);
+}
+
+.ctx-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ctx-win-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  background: currentColor;
+}
+
+.ctx-win-dot.min {
+  background: none;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+/* lots of windows: the menu scrolls instead of running off the top */
+.ctx {
+  max-height: 250px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+/* see-through bars: the menu and the previews are glass (a blur drawn by
+   the helper under this window) with a tint. Glass can only follow a
+   rectangle, so they rise up from their bottom edge instead of fading and
+   zooming. */
+:root[data-see-through='1'] .ctx,
+:root[data-see-through='1'] .preview {
+  border-radius: 8px;
+  background: rgb(8 8 8 / 52%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 20%),
+    inset 0 1px 0 rgb(255 255 255 / 8%);
+  opacity: 1;
+  transform: none;
+  filter: none;
+  clip-path: inset(calc(100% + 2px) -2px -2px -2px round 10px);
+  transition: clip-path 180ms cubic-bezier(0.5, 0, 0.75, 0);
+}
+:root[data-see-through='1'] .ctx.open {
+  clip-path: inset(-2px round 10px);
+  transition: clip-path 320ms var(--ease);
+}
+:root[data-see-through='1'] .preview.open {
+  clip-path: inset(-2px round 10px);
+  transition: clip-path 280ms var(--ease);
+}
+
+/* ───────────────────────── window previews ───────────────────────── */
+.preview {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #050505;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 16%),
+    0 -10px 30px rgb(0 0 0 / 55%);
+  transform-origin: var(--origin) bottom;
+  opacity: 0;
+  transform: translateY(10px) scale(0.94);
+  filter: blur(3px);
+  transition:
+    opacity 220ms var(--ease),
+    transform 280ms var(--ease),
+    filter 220ms var(--ease);
+}
+
+.preview.open {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+/* the cards side by side; the media buttons (if it's playing) below */
+.preview {
+  flex-direction: column;
+}
+.pcards {
+  display: flex;
+  gap: 8px;
+}
+.pmedia {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 0 0;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  animation: pmedia-in 260ms var(--ease) both;
+}
+@keyframes pmedia-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.pmedia-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--fg);
+  transition:
+    background var(--fast) ease,
+    color var(--fast) ease,
+    transform var(--fast) var(--spring);
+}
+.pmedia-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+.pmedia-btn.main svg {
+  width: 14px;
+  height: 14px;
+}
+.pmedia-btn:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.pmedia-btn:active {
+  transform: scale(0.88);
+}
+
+.pcard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 6px;
+  transition:
+    background var(--fast) ease,
+    transform var(--fast) var(--spring);
+}
+
+.pcard:hover {
+  background: rgb(255 255 255 / 10%);
+}
+
+.pcard:active {
+  transform: scale(0.97);
+}
+
+.pcard-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pcard-head img {
+  width: 14px;
+  height: 14px;
+}
+
+.pcard-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pcard-x {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+  transition:
+    opacity var(--fast) ease,
+    background var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.pcard:hover .pcard-x {
+  opacity: 0.8;
+}
+
+.pcard-x:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: 1;
+}
+
+/* frame the window's picture sits in */
+.pcard-thumb {
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 3%) 0 2px, transparent 2px 6px),
+    #0d0d0d;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+}
+
+/* with a picture, the frame is the picture: no box around it */
+.pcard-thumb.has-shot {
+  background: none;
+  box-shadow: none;
+}
+.pcard-shot {
+  display: block;
+  max-width: 100%;
+  max-height: 150px;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 12%),
+    0 2px 8px rgb(0 0 0 / 55%);
+  animation: shot-in 0.18s ease-out;
+}
+@keyframes shot-in {
+  from { opacity: 0; }
+}
+
+.pcard-min {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+  font-family: var(--pixel);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pcard-min img {
+  width: 32px;
+  height: 32px;
+  opacity: 0.6;
+}
+
+.ctx-row.danger {
+  color: var(--danger);
+}
+.ctx-row.danger:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+.tile-settings .pix {
+  transition: transform var(--slow) var(--spring);
+}
+
+.dock-item:hover .tile-settings .pix {
+  transform: rotate(90deg);
+}
+
+/* the search button: the lens leans in on hover; right-click (confetti)
+   gives it a little hop */
+.tile-search .pix {
+  transition: transform var(--slow) var(--spring);
+  transform-origin: 40% 40%;
+}
+.dock-item:hover .tile-search .pix {
+  transform: rotate(-14deg) scale(1.08);
+}
+.tile.pop {
+  animation: tile-pop 520ms var(--spring);
+}
+@keyframes tile-pop {
+  30% {
+    transform: translateY(-9px) scale(1.12) rotate(-6deg);
+  }
+  60% {
+    transform: translateY(1px) scale(0.96);
+  }
+}
+
+/* dragging an app to reorder */
+.dock-item.drag-item {
+  z-index: 3;
+  cursor: grabbing;
+}
+
+.dock-item.drag-item .dock-icon {
+  transform: translateY(-10px) scale(1.08);
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / 55%));
+}
+
+.dock-item.drag-item .dock-label {
+  display: none;
+}
+
+/* "Magnify dock icons" off: just a small lift */
+.dock.no-magnify:not(.menu-open) .dock-item:not(.drag-item):hover .dock-icon {
+  transform: translateY(-4px) scale(1.06);
+}
+.dock.no-magnify:not(.menu-open) .dock-item:not(.drag-item):hover:active .dock-icon {
+  transform: translateY(-4px) scale(1);
+}
+.dock.no-magnify:not(.menu-open) .dock-item:hover .dock-label {
+  bottom: calc(100% + 14px);
+}
+
+/* see-through: the search, downloads and bin buttons become glass tiles
+   with line icons (and an app without an icon gets the same tile) */
+.tile .pix-glass {
+  display: none;
+}
+:root[data-see-through='1'] .tile-glassy .pix-solid {
+  display: none;
+}
+:root[data-see-through='1'] .tile-glassy .pix-glass {
+  display: block;
+  width: 64%;
+  height: 64%;
+  overflow: visible;
+  filter: drop-shadow(0 1px 1.2px rgb(0 0 0 / 50%));
+}
+:root[data-see-through='1'] .tile-glassy,
+:root[data-see-through='1'] .tile-letter {
+  position: relative;
+  background:
+    radial-gradient(120% 70% at 30% 0%, rgb(255 255 255 / 26%), transparent 60%),
+    linear-gradient(165deg, rgb(255 255 255 / 20%), rgb(255 255 255 / 6%) 55%, rgb(255 255 255 / 11%));
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 26%),
+    inset 0 1px 0 rgb(255 255 255 / 42%),
+    inset 0 -1px 0 rgb(0 0 0 / 16%),
+    0 2px 7px rgb(0 0 0 / 22%);
+  transition: background var(--med) var(--ease), box-shadow var(--med) var(--ease);
+}
+:root[data-see-through='1'] .dock-item:hover .tile-glassy {
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 40%),
+    inset 0 1px 0 rgb(255 255 255 / 55%),
+    inset 0 -1px 0 rgb(0 0 0 / 16%),
+    0 3px 10px rgb(0 0 0 / 26%);
+}
+:root[data-see-through='1'] .tile-letter {
+  text-shadow: 0 1px 1.2px rgb(0 0 0 / 50%);
+}
+/* little hover touches: the arrow drops in, the lid lifts */
+.pix-glass .glass-arrow,
+.pix-glass .glass-lid {
+  transition: transform var(--slow) var(--spring);
+}
+.dock-item:hover .pix-glass .glass-arrow {
+  transform: translateY(1.5px);
+}
+.pix-glass .glass-lid {
+  transform-origin: 19.5px 8px;
+}
+/* (hinged at its right end: the left end tips up, clear of the bin) */
+.dock-item:hover .pix-glass .glass-lid {
+  transform: translateY(-1.2px) rotate(12deg);
+}
+
+/* Pane Killer starting: after the top bar's boot, the icons pop in one by one */
+.shell.booting .dock-item {
+  animation: item-pop 520ms var(--spring) backwards;
+  animation-delay: calc(1150ms + var(--k, 0) * 45ms);
+}
+.shell.booting .dock {
+  animation: dock-boot 560ms var(--spring) 950ms backwards;
+}
+@keyframes dock-boot {
+  from {
+    transform: translateY(24px) scaleX(0.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell.booting .dock-item,
+  .shell.booting .dock {
+    animation: none;
+  }
+}

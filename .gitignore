@@ -1,0 +1,16 @@
+node_modules
+dist
+.DS_Store
+
+# never in the public repo:
+# the Discord feedback link (tools\set-feedback-link.cmd writes it; releases
+# get it added when they're built)
+config.json
+# logs and personal data from older versions (now in %LOCALAPPDATA%\RetroBar)
+*.log
+dock/pins.json
+# development leftovers
+Claude outputs/
+brightness-check.txt
+Check brightness.cmd
+tools/check-brightness.ps1

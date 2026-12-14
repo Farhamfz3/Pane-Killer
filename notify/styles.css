@@ -1,0 +1,872 @@
+/* ───────────────────────── theme ───────────────────────── */
+:root {
+  --danger: #ff453a;
+  --accent: #f2f2f2;
+  --on-accent: #050505;
+  --accent-soft: rgb(242 242 242 / 28%);
+  --fg: #f2f2f2;
+  --dim: rgb(242 242 242 / 45%);
+  --card: #050505;
+  --line: rgb(255 255 255 / 16%);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --fast: 180ms;
+  --med: 320ms;
+  --slow: 600ms;
+  --font: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  /* the top bar's band and the fade under it (the same as in its styles.css) */
+  --band: 26px;
+  --fade: 24px;
+  --sheet-w: 360px;
+  --pixel: 'Silkscreen', var(--font);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 500;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+}
+
+button {
+  all: unset;
+  cursor: default;
+}
+
+#boot {
+  position: fixed;
+  right: 12px;
+  top: 44px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #000;
+  font: 11px Consolas, monospace;
+}
+
+.crash {
+  position: fixed;
+  right: 12px;
+  top: 44px;
+  padding: 6px 12px;
+  background: #fff;
+  color: #000;
+  font-family: Consolas, monospace;
+}
+
+.shell {
+  position: relative;
+  height: 100%;
+}
+
+.x {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+  transition:
+    opacity var(--fast) ease,
+    background var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.x:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: 1 !important;
+}
+
+.app-ico {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 7px;
+  object-fit: contain;
+}
+
+.app-ico-letter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--fg);
+  font-family: var(--pixel);
+  font-size: 11px;
+}
+
+/* ───────────────────────── pop-ups (iPhone-style) ───────────────────────── */
+.popups {
+  position: absolute;
+  top: 44px;
+  right: 12px;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popups:empty {
+  display: none;
+}
+
+.popup {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  background:
+    repeating-linear-gradient(to bottom, rgb(255 255 255 / 2.5%) 0 1px, transparent 1px 3px),
+    rgb(6 6 6 / 92%);
+  box-shadow:
+    0 0 0 1px var(--line),
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    0 12px 30px rgb(0 0 0 / 50%);
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-24px) scale(0.92);
+  filter: blur(4px);
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--slow) var(--spring),
+    filter var(--med) var(--ease),
+    box-shadow var(--fast) ease;
+}
+
+/* the glow in the app icon's colours, behind everything in the popup */
+.popup {
+  isolation: isolate;
+}
+.popup-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(90% 160% at 0% 0%, var(--g1, transparent) 0%, transparent 70%),
+    radial-gradient(90% 160% at 100% 100%, var(--g2, transparent) 0%, transparent 75%),
+    linear-gradient(110deg, var(--g1, transparent), transparent 85%);
+  transition: opacity 500ms var(--ease);
+}
+.popup-glow.on {
+  opacity: 0.55;
+}
+
+.popup.shown {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+.popup.out {
+  opacity: 0;
+  transform: translateX(40px) scale(0.96);
+  filter: blur(3px);
+  transition:
+    opacity 260ms ease,
+    transform 300ms var(--ease),
+    filter 260ms ease;
+}
+
+.popup:hover {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 40%),
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    0 12px 30px rgb(0 0 0 / 50%);
+}
+
+.popup:active {
+  transform: scale(0.98);
+}
+
+.popup:hover .x {
+  opacity: 0.8;
+}
+
+.popup-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.popup-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.popup-app {
+  font-family: var(--pixel);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.popup-time {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.popup-title {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.popup-body {
+  margin-top: 1px;
+  color: rgb(242 242 242 / 80%);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+
+/* thin line along the bottom that runs down until the pop-up leaves */
+.popup-timer {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 5px;
+  height: 2px;
+  background: rgb(255 255 255 / 22%);
+  transform-origin: left center;
+  animation: timer linear forwards;
+}
+
+.popup:hover .popup-timer {
+  animation-play-state: paused;
+}
+
+@keyframes timer {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* attached pictures (screenshots etc.) */
+.popup-img {
+  display: block;
+  width: 100%;
+  max-height: 150px;
+  margin-top: 8px;
+  border-radius: 8px;
+  object-fit: cover;
+  object-position: top;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 14%);
+  animation: img-in 420ms var(--ease) both;
+}
+
+@keyframes img-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* power saving: nothing animates inside the panel while it's closed */
+
+/* ───────────────────────── notification area ─────────────────────────
+   A sheet that hangs from the right end of the top bar while the bar is
+   out, as if the bar folds down there: the same black as the bar's band,
+   flush with it and with the screen's edge, with the same soft fade along
+   its open edges (left and bottom) as the band has below it. It comes
+   down from the top of the screen with the bar and goes back up with it.
+
+   See-through bars: the same tint over glass as the band, and the band's
+   thin edge line carries on around it (the band leaves a gap in its own
+   line where the sheet hangs).
+
+   Each app's notifications form a stack (newest on top, the rest peeking
+   out below); click a stack to fan it out, swipe a card sideways to
+   dismiss it. */
+
+/* the sheet's place: hanging from the right end of the band */
+.center-clip {
+  position: absolute;
+  top: var(--band);
+  right: 0;
+  width: calc(var(--sheet-w) + var(--fade) + 4px);
+  height: 0;
+  pointer-events: none;
+}
+/* Away, it's up above the top of the screen; it comes down with the top
+   bar and goes back up with it, behind it (this window sits right under
+   the bar's), with the bar's own timing (see .bar in the top bar's
+   styles.css). */
+.center {
+  --sheet-bg: #000; /* the band's colour (--bg in the top bar) */
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--sheet-w);
+  max-height: calc(100vh - var(--band) - 90px);
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  background: var(--sheet-bg);
+  pointer-events: none;
+  transform: translateY(calc(-100% - var(--band) - var(--fade) - 4px));
+  opacity: 0;
+  transition:
+    transform var(--med) var(--ease),
+    opacity var(--fast) ease 80ms;
+}
+.center.shown {
+  pointer-events: auto;
+  transform: none;
+  opacity: 1;
+  transition: transform 480ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+/* (glass can't fade: see-through, it only slides) */
+:root[data-see-through='1'] .center {
+  opacity: 1;
+}
+
+/* the soft fade along its open edges, eased like the band's (see .bar in
+   the top bar's styles.css). It starts below the band's own fade, so the
+   corner where they meet isn't darker. */
+.center::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  bottom: calc(var(--fade) * -1);
+  left: calc(var(--fade) * -1);
+  background: #000;
+  pointer-events: none;
+  mask-image:
+    linear-gradient(to right, transparent 0, rgb(0 0 0 / 5%) calc(var(--fade) * 0.13), rgb(0 0 0 / 13%) calc(var(--fade) * 0.26), rgb(0 0 0 / 24%) calc(var(--fade) * 0.39), rgb(0 0 0 / 37%) calc(var(--fade) * 0.52), rgb(0 0 0 / 53%) calc(var(--fade) * 0.65), rgb(0 0 0 / 70%) calc(var(--fade) * 0.78), rgb(0 0 0 / 86%) calc(var(--fade) * 0.9), #000 var(--fade)),
+    linear-gradient(to top, transparent 0, rgb(0 0 0 / 5%) calc(var(--fade) * 0.13), rgb(0 0 0 / 13%) calc(var(--fade) * 0.26), rgb(0 0 0 / 24%) calc(var(--fade) * 0.39), rgb(0 0 0 / 37%) calc(var(--fade) * 0.52), rgb(0 0 0 / 53%) calc(var(--fade) * 0.65), rgb(0 0 0 / 70%) calc(var(--fade) * 0.78), rgb(0 0 0 / 86%) calc(var(--fade) * 0.9), #000 var(--fade)),
+    linear-gradient(to bottom, transparent 0, #000 var(--fade));
+  mask-composite: intersect;
+}
+
+/* see-through bars: tint over glass, the band's edge line around it */
+:root[data-see-through='1'] .center {
+  --sheet-bg: rgb(0 0 0 / 40%);
+  box-shadow:
+    inset 1px 0 0 rgb(255 255 255 / 14%),
+    inset 0 -1px 0 rgb(255 255 255 / 14%);
+}
+:root[data-see-through='1'] .center::before {
+  display: none;
+}
+
+/* the head: what's here, and buttons like the bar's own */
+.nc-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 6px 0 12px;
+}
+.nc-label {
+  font-family: var(--pixel);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg);
+}
+.center.empty .nc-label {
+  color: var(--dim);
+}
+/* nothing here: just a small tab under the clock */
+.center.empty {
+  width: 220px;
+}
+.nc-num {
+  min-width: 16px;
+  height: 14px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  background: var(--fg);
+  color: #050505;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+.nc-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+.nc-btn {
+  height: 20px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  font-size: 10px;
+  color: var(--dim);
+  transition:
+    background var(--fast),
+    color var(--fast);
+}
+.nc-btn.icon {
+  width: 20px;
+  padding: 0;
+  justify-content: center;
+}
+.nc-btn:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* the cards: rows in the sheet */
+.nc-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 8px 10px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.nc-list::-webkit-scrollbar {
+  display: none;
+}
+
+/* each piece drops in as the sheet unrolls, one after another */
+.nc-head,
+.nc-group {
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 160ms ease,
+    transform 200ms var(--ease);
+}
+.center.shown .nc-head,
+.center.shown .nc-group {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 260ms ease calc(60ms + var(--n) * 40ms),
+    transform 420ms var(--spring) calc(60ms + var(--n) * 40ms);
+}
+
+.nc-group {
+  position: relative;
+  isolation: isolate; /* keeps the peeking layers just behind their stack */
+}
+/* stacked: the older ones peek out underneath */
+.nc-group.stacked {
+  margin-bottom: calc(var(--peek) * 4px);
+}
+.nc-peek {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -5px;
+  height: 7px; /* only the part below the card */
+  border-radius: 0 0 6px 6px;
+  background: rgb(255 255 255 / 7%);
+  z-index: -1;
+  transition: transform var(--med) var(--spring);
+}
+.nc-peek.p2 {
+  left: 16px;
+  right: 16px;
+  bottom: -9px;
+  background: rgb(255 255 255 / 4%);
+  z-index: -2;
+}
+.nc-group.stacked:hover .nc-peek.p1 {
+  transform: translateY(1px);
+}
+.nc-group.stacked:hover .nc-peek.p2 {
+  transform: translateY(2px);
+}
+
+.nc-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px 10px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 6%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%);
+  transition:
+    translate 260ms var(--ease),
+    opacity 260ms ease,
+    background var(--fast) ease,
+    transform var(--fast) var(--spring);
+  touch-action: none;
+}
+.nc-card:hover {
+  background: rgb(255 255 255 / 11%);
+}
+.nc-card:active:not(.dragging) {
+  transform: scale(0.985);
+}
+.nc-card.dragging {
+  transition: none;
+}
+.nc-card.gone {
+  translate: calc(var(--gone) * 420px) 0;
+  opacity: 0;
+}
+.nc-card.fan {
+  margin-top: 6px;
+  animation: fan-in 380ms var(--spring) both;
+  animation-delay: calc(var(--k) * 40ms);
+}
+.nc-group.open .nc-card.fan:first-of-type {
+  margin-top: 0;
+}
+/* "Show less": the cards fold back up into the stack, last one first */
+.nc-group.open.closing .nc-card.fan {
+  animation: fan-out 200ms ease both;
+  animation-delay: calc((var(--cnt) - 1 - var(--k)) * 25ms);
+}
+@keyframes fan-out {
+  to {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.97);
+  }
+}
+@keyframes fan-in {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.97);
+  }
+}
+
+.nc-card .app-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.nc-main {
+  flex: 1;
+  min-width: 0;
+}
+.nc-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.nc-app {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--pixel);
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.nc-time {
+  font-size: 9.5px;
+  color: var(--dim);
+}
+.nc-title {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nc-text {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgb(242 242 242 / 78%);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.nc-img {
+  display: block;
+  margin-top: 8px;
+  max-width: 100%;
+  max-height: 140px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.nc-x {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+.nc-card:hover .nc-x {
+  opacity: 1;
+}
+.nc-card:hover .nc-time {
+  visibility: hidden;
+}
+.nc-count {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  font-size: 9.5px;
+  background: rgb(255 255 255 / 14%);
+}
+
+.nc-group.open .nc-group-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 0 4px 4px;
+  animation: fan-in 300ms var(--ease) both;
+}
+.nc-group-app {
+  flex: 1;
+  font-family: var(--pixel);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* power saving: nothing animates while the sheet is away */
+.center:not(.shown) *,
+.center:not(.shown) *::before,
+.center:not(.shown) *::after {
+  animation-play-state: paused !important;
+}
+
+/* swiping a pop-up away */
+.popup {
+  touch-action: none;
+}
+.popup.shown {
+  transition:
+    opacity var(--med) var(--ease),
+    transform var(--slow) var(--spring),
+    filter var(--med) var(--ease),
+    box-shadow var(--fast) ease,
+    translate 260ms var(--ease);
+}
+.popup.dragging {
+  transition: none !important;
+}
+.popup.dragging:active {
+  transform: none;
+}
+.popup.gone {
+  translate: calc(var(--gone) * 440px) 0;
+  opacity: 0 !important;
+  transition:
+    translate 280ms var(--ease),
+    opacity 240ms ease !important;
+}
+.popup.gone .popup-timer {
+  animation-play-state: paused;
+}
+
+/* ───────────────────────── problem cards ───────────────────────── */
+/* while the notification sheet is down, cards sit to its left */
+.shell.center-open .popups {
+  right: calc(var(--sheet-w) + var(--fade) + 8px);
+}
+.popups {
+  transition: right var(--med) var(--ease);
+}
+.popup.problem {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent),
+    inset 3px 0 0 var(--danger),
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    0 12px 30px rgb(0 0 0 / 50%);
+}
+.popup.problem.info {
+  --danger: #f2f2f2;
+  box-shadow:
+    0 0 0 1px var(--line),
+    inset 3px 0 0 var(--danger),
+    0 12px 30px rgb(0 0 0 / 50%);
+}
+.popup.problem:hover {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--danger) 80%, transparent),
+    inset 3px 0 0 var(--danger),
+    0 12px 30px rgb(0 0 0 / 50%);
+}
+.popup.problem:active {
+  transform: none;
+}
+.pb-mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+}
+.pb-mark svg {
+  width: 18px;
+  height: 18px;
+}
+.pb-tri {
+  fill: var(--danger);
+}
+.pb-bang {
+  fill: #050505;
+}
+.popup.problem.shown .pb-mark svg {
+  animation: pb-shake 520ms var(--ease) 180ms;
+}
+@keyframes pb-shake {
+  20% { transform: rotate(-12deg); }
+  45% { transform: rotate(9deg); }
+  70% { transform: rotate(-4deg); }
+}
+.popup.problem .popup-title {
+  white-space: normal;
+}
+.pb-detail {
+  -webkit-line-clamp: 4;
+  color: rgb(242 242 242 / 72%);
+}
+.pb-count {
+  font: 8px var(--pixel);
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--danger);
+  color: #050505;
+}
+.pb-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.pb-btn {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 11px;
+  background: rgb(255 255 255 / 10%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
+  font-size: 10.5px;
+  font-weight: 600;
+  transition:
+    background 120ms ease,
+    transform 160ms var(--spring);
+}
+.pb-btn:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.pb-btn:active {
+  transform: scale(0.94);
+}
+.popup.problem .popup-timer {
+  background: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+/* the same problem once more: a nudge */
+.popup.problem.bump0 .pb-mark svg,
+.popup.problem.bump1 .pb-mark svg {
+  animation: pb-shake 520ms var(--ease);
+}
+.popup.problem.bump1 .pb-mark svg {
+  animation-name: pb-shake2;
+}
+@keyframes pb-shake2 {
+  20% { transform: rotate(-12deg); }
+  45% { transform: rotate(9deg); }
+  70% { transform: rotate(-4deg); }
+}
+
+
+/* ───────────────────────── see-through bars: pop-ups ─────────────────────────
+   Pop-ups and problem cards are glass (a blur drawn by the helper under
+   this window) with a tint. Glass can only follow a rectangle, so they
+   slide in from the screen's edge and out again instead of fading and
+   zooming, and a swipe moves them without fading them. */
+:root[data-see-through='1'] .popup {
+  border-radius: 8px;
+  background:
+    repeating-linear-gradient(to bottom, rgb(255 255 255 / 2.5%) 0 1px, transparent 1px 3px),
+    rgb(8 8 8 / 50%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 18%),
+    inset 0 1px 0 rgb(255 255 255 / 8%);
+  opacity: 1;
+  filter: none;
+  transform: translateX(calc(100% + 24px));
+  transition:
+    transform 600ms var(--spring),
+    box-shadow var(--fast) ease;
+}
+:root[data-see-through='1'] .popup.shown {
+  transform: none;
+  transition:
+    transform 600ms var(--spring),
+    box-shadow var(--fast) ease,
+    translate 260ms var(--ease);
+}
+:root[data-see-through='1'] .popup.out {
+  opacity: 1;
+  filter: none;
+  transform: translateX(calc(100% + 24px));
+  transition: transform 300ms cubic-bezier(0.5, 0, 0.75, 0);
+}
+:root[data-see-through='1'] .popup:hover {
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 40%),
+    inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+:root[data-see-through='1'] .popup:active {
+  transform: none;
+}
+:root[data-see-through='1'] .popup.gone {
+  opacity: 1 !important;
+  transition: translate 280ms var(--ease) !important;
+}
+:root[data-see-through='1'] .popup.problem {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent),
+    inset 3px 0 0 var(--danger);
+}
+:root[data-see-through='1'] .popup.problem.info {
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 18%),
+    inset 3px 0 0 var(--danger);
+}
+/* (glass follows them at once when the sheet comes down beside them) */
+:root[data-see-through='1'] .popups {
+  transition: none;
+}
