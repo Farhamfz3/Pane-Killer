@@ -1,7 +1,6 @@
 # Pane Killer: engineering notes
 
-How Pane Killer is built, how each system works, the rules for working on it,
-and a log of every change. Written for whoever works on it next (Claude
+How Pane Killer is built, how each system works, and a log of every change. Written for whoever works on it next (Claude
 included). **Read this before changing anything, and add to the log at the
 bottom after every change.**
 
@@ -38,7 +37,7 @@ delivers to the page.
  └─ feedback ─┘ set of helper commands for them ("helper-call" relay)
 ```
 
-Widgets talk to each other on one `BroadcastChannel('retro-bar')` (section 5).
+Widgets talk to each other on one `BroadcastChannel('retro-bar')` (section 4).
 
 ### Widgets (zpack.json)
 
@@ -60,26 +59,7 @@ needs a full quit and restart.
 
 ---
 
-## 2. Rules (from the user; follow them)
-
-- No "half-ass" fixes. Find the real cause, fix it properly, test it.
-- Flexible between computers: **nothing hard-coded to one PC** (paths, user
-  names, drives, hardware). Detect things; keep per-user data out of the pack
-  folder (use `%LOCALAPPDATA%\RetroBar`).
-- Anything that opens an app or a window **brings it to the front**.
-- Power actions (shut down, restart…) need a confirmation.
-- Never force-kill helpers without restoring the Windows taskbar.
-- No Cloudflare / bot-detection bypassing. Pixabay only through its API key.
-- Don't read the user's browsing history (Chrome's History DB is only ever
-  touched for its downloads table, read-only, and that's now switched off).
-- Don't use Zebar's settings UI (overwrites zpack.json).
-- Commit/push to git only when asked.
-- Talk to the user informally; be specific, not vague.
-- Document every change in this file (section 10).
-
----
-
-## 3. Building, testing, delivering
+## 2. Building, testing, delivering
 
 ### Build (esbuild, in the sandbox)
 ```
@@ -153,7 +133,7 @@ importing it, so the test harness can swap in a mock.
 
 ---
 
-## 4. The helper (`widget/helper.ps1` + `widget/RetroBar.cs`)
+## 3. The helper (`widget/helper.ps1` + `widget/RetroBar.cs`)
 
 - Started by each widget through `runHelper` (`shared/life.js`):
   `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File <pack>\widget\helper.ps1 -title <window title> -token <random> -mode <bar|dock|notify|search>`.
@@ -202,7 +182,7 @@ importing it, so the test harness can swap in a mock.
 
 ---
 
-## 5. Messages between widgets (`BroadcastChannel('retro-bar')`)
+## 4. Messages between widgets (`BroadcastChannel('retro-bar')`)
 
 | type | from → to | meaning |
 |---|---|---|
@@ -220,7 +200,7 @@ importing it, so the test harness can swap in a mock.
 
 ---
 
-## 6. Storage
+## 5. Storage
 
 `localStorage` (shared by all widgets):
 - `pk-settings`: every setting (`shared/settings.js` DEFAULTS: accent,
@@ -265,7 +245,7 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
 
 ---
 
-## 7. Systems
+## 6. Systems
 
 ### Top bar and pill (widget/src/app.jsx, widget/styles.css)
 - One bar per monitor; `isMainRef.current()` is true for the main monitor's
@@ -419,7 +399,7 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
   `fbstatus` (state, step, pct, code).
 - ffmpeg is found like the Downloader finds it (`YtTools`/`FindExe`:
   PATH, WinGet links/packages, C:\ffmpeg…); "Install ffmpeg" uses `ytinstall`.
-- Webhook: config.json (see section 6). `tools/set-feedback-link.cmd` tests
+- Webhook: config.json (see section 5). `tools/set-feedback-link.cmd` tests
   and saves it.
 
 ### Downloads from FDM and Chrome (switched off: `FEATURES.downloads = false`)
@@ -498,7 +478,7 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
   works from the sandbox, so check it afterwards with
   `gh api repos/Farhamfz3/Pane-Killer/releases/latest`.
 - config.json for releases: staged from the PC
-  (`C:\Users\fishx\.glzr\zebar\MyRetroStyle\config.json`), kept at
+  (`C:\Users\<you>\.glzr\zebar\MyRetroStyle\config.json`), kept at
   `/home/claude/secrets/config.json`.
 - **To release a new version:** bump `VERSION` (shared/version.js) and
   `version` (zpack.json), add a RELEASES entry (features → What's new pages),
@@ -555,7 +535,7 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
 
 ---
 
-## 8. Known limitations / ideas
+## 7. Known limitations / ideas
 
 - **Wi-Fi menu parses `netsh` output in English** ("State", "Signal",
   "connected"). On Windows in another display language the Wi-Fi list will be
@@ -585,7 +565,7 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
 
 ---
 
-## 9. Lessons learned (things that bit us)
+## 8. Lessons learned (things that bit us)
 
 - C# CS0136 name clash failed the build silently for hours (Pane Killer kept
   running an old DLL). Always scan names; ask for build-errors.txt.
@@ -601,7 +581,7 @@ written by `tools/set-feedback-link.cmd`; **in .gitignore, never commit it**).
 
 ---
 
-## 10. Change log
+## 9. Change log
 
 Newest last. Each entry: date, what changed, files, how it was tested.
 
@@ -778,3 +758,9 @@ tray pinning and order, game detection, FDM downloads, the bin icon.
 - **Released 2026-12-15** as GitHub release "V1.0.1" (tag capital V again;
   the updater and Setup accept v or V) at commit 15df27b. Zip SHA-256
   ff4e1737…, Setup.exe unchanged from 1.0.0 (05a6460c…).
+
+### 2026-12-15: the working rules out of the public doc
+- The user asked for the working-rules section not to be public: moved to
+  `docs/RULES.private.md` (on the PC only; `docs/*.private.md` is in
+  .gitignore). Sections renumbered (2–9). The one personal path in here now
+  says `<you>`.
