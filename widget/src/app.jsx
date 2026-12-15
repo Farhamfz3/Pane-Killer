@@ -5559,7 +5559,9 @@
         useEffect(() => {
           const look = async () => {
             if (!isMainRef.current() || getSettings().checkUpdates === false || updating.current) return;
-            const v = newer(await checkForUpdate());
+            const st = await checkForUpdate();
+            const v = newer(st);
+            log('update check: ' + (st.error ? 'failed (' + st.error + ')' : v ? v.version + ' is out' : 'newest is ' + (st.latest?.version || 'none') + ', this is ' + VERSION) + (st.seen ? '; GitHub has ' + st.seen.join(', ') : ''));
             if (v && !snoozed(v.version) && announced.current !== v.version) {
               announced.current = v.version;
               log('update: ' + v.version + ' is out');

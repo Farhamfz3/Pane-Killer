@@ -12,6 +12,20 @@
    A release with no features goes straight to its notes. */
 export const RELEASES = [
   {
+    version: '1.0.2',
+    date: '2026-12-15',
+    title: 'Update fix',
+    notes: [
+      {
+        head: 'Fixed',
+        items: [
+          'Pane Killer didn’t always see that a new version was out. It now reads GitHub’s whole list of releases, every check gets a fresh answer, and Settings › System › Updates checks again whenever you open it.',
+          'Settings › System › Updates now says which version you have and the newest one on GitHub.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.0.1',
     date: '2026-12-15',
     title: 'First fixes',

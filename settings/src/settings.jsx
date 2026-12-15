@@ -347,6 +347,18 @@ function UpdateRow({ s, set }) {
   const [checking, setChecking] = useState(false);
   const [prog, setProg] = useState(null); // {stage, pct, error}
   const [, tick] = useState(0);
+  // a fresh look whenever this page opens (what's stored may be hours old)
+  useEffect(() => {
+    if (Date.now() - (readUpdate().checkedAt || 0) < 60000) return;
+    let alive = true;
+    setChecking(true);
+    checkForUpdate()
+      .then(r => alive && setSt(r))
+      .finally(() => alive && setChecking(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
   useEffect(() => {
     const t = setInterval(() => tick(n => n + 1), 30000);
     if (!channel) return () => clearInterval(t);
@@ -371,7 +383,7 @@ function UpdateRow({ s, set }) {
       : st.error
         ? 'Couldn\u2019t check for updates' + (st.checkedAt ? ' (' + ago(st.checkedAt) + ')' : '') + ': ' + st.error
         : st.checkedAt
-          ? 'You have the newest version (checked ' + ago(st.checkedAt) + ').'
+          ? 'You have the newest version, ' + VERSION + ' (checked ' + ago(st.checkedAt) + (st.latest ? '; newest on GitHub: ' + st.latest.version : st.seen?.length ? '; GitHub lists ' + st.seen.join(', ') : '') + ').'
           : 'Pane Killer looks for a newer version on GitHub every 6 hours.';
   return (
     <>
