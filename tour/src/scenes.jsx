@@ -802,6 +802,36 @@ function AllSet({ t }) {
 }
 
 /* ───────────────────────── the list ───────────────────────── */
+// Show desktop: the pointer pushes into the bottom-right corner, a small
+// bar comes out of the edge, a click sends the windows away (the desktop
+// shows), another click brings them back.
+function ShowDesktop({ t }) {
+  const p = path(t, [
+    [0, [210, 120]],
+    [1500, [W - 3, H - 18]],
+    [5000, [W - 3, H - 18]],
+    [6400, [250, 150]],
+    [8400, [210, 120]],
+  ]);
+  const bar = seg(t, 1500, 1800, E.out) - seg(t, 5300, 5600, E.in);
+  const click1 = during(t, 2200, 2380);
+  const click2 = during(t, 4200, 4380);
+  // the windows go (toward the corner, fading) and come back
+  const away = seg(t, 2380, 2900, E.inOut) - seg(t, 4380, 4900, E.inOut);
+  const g = 1 - away;
+  return (
+    <Stage>
+      <Bar app={away > 0.5 ? 'Desktop' : 'Spotify'} />
+      <AppWindow x={40} y={36} w={230} h={140} title="Notes" kind="doc" grow={g} fromX={W} fromY={H} />
+      <AppWindow x={120} y={62} w={240} h={150} title="Spotify" grow={g} fromX={W} fromY={H} />
+      <div className="m-corner" style={{ opacity: bar, transform: `translateX(${(1 - bar) * 8}px)` }}>
+        <i className={click1 || click2 ? 'down' : ''} />
+      </div>
+      <Cursor x={p[0]} y={p[1]} down={click1 || click2} />
+    </Stage>
+  );
+}
+
 export const SCENES = {
   boot: { loop: 7000, Scene: Boot },
   topbar: { loop: 7600, Scene: TopBar },
@@ -819,6 +849,7 @@ export const SCENES = {
   taskbar: { loop: 6000, Scene: Taskbar },
   admin: { loop: 6000, Scene: Admin },
   winkey: { loop: 5000, Scene: WinKey },
+  showdesktop: { loop: 8400, Scene: ShowDesktop },
   allset: { loop: 1400 * 1000, Scene: AllSet },
 };
 export { W, H };

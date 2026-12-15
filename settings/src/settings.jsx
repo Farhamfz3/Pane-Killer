@@ -1090,6 +1090,13 @@ function DockPage({ s, set }) {
         <Row label="Window preview delay" sub="How long the pointer has to rest on an open app’s icon before previews of its windows appear." words="dock preview thumbnails delay">
           <Range value={s.dockPreviewDelay} min={100} max={1500} step={20} format={ms} onChange={v => set({ dockPreviewDelay: v })} />
         </Row>
+        <Row
+          label="Show desktop corner"
+          sub="Push the pointer into the bottom-right corner of the screen and a small bar appears. Click it to move every window out of the way and see the desktop, like the button at the end of the Windows taskbar. Click it again to bring the windows back."
+          words="show desktop corner minimize all windows peek win d"
+        >
+          <Toggle on={s.desktopCorner !== false} onChange={v => set({ desktopCorner: v })} />
+        </Row>
       </Group>
     </>
   );

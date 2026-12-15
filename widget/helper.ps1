@@ -193,6 +193,25 @@ function SetRadio($kind, $on) {
   "$res" -eq 'Allowed'
 }
 
+# When Windows last connected to a paired device (ms since 1970, 0 if it
+# doesn't say): its Bluetooth service keeps "LastConnected" (or at least
+# "LastSeen") per device address, as a FILETIME. The menu lists the most
+# recently connected first (and remembers what it saw itself, too).
+function BtLastConnected($address) {
+  if (-not $address) { return 0 }
+  $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\' + $address
+  foreach ($name in @('LastConnected', 'LastSeen')) {
+    try {
+      $v = (Get-ItemProperty -LiteralPath $key -Name $name -ErrorAction Stop).$name
+      $ft = $null
+      if ($v -is [byte[]] -and $v.Length -ge 8) { $ft = [BitConverter]::ToInt64($v, 0) }
+      elseif ($null -ne $v) { $ft = [int64]$v }
+      if ($ft -gt 0) { return [int64](([DateTime]::FromFileTimeUtc($ft) - [DateTime]'1970-01-01').TotalMilliseconds) }
+    } catch {}
+  }
+  0
+}
+
 $pairedObjs = @{}
 function BtDevices {
   $out = @(); $seen = @{}
@@ -223,7 +242,7 @@ function BtDevices {
         } catch {}
         $seen[$d.Name] = $true
         $script:pairedObjs[$d.Id] = $d
-        $out += [pscustomobject]@{ id = $d.Id; name = $d.Name; connected = $connected; kind = $k[1]; address = $address; audio = $isAudio; type = $major }
+        $out += [pscustomobject]@{ id = $d.Id; name = $d.Name; connected = $connected; kind = $k[1]; address = $address; audio = $isAudio; type = $major; last = (BtLastConnected $address) }
       }
     } catch {}
   }
@@ -970,11 +989,10 @@ function AdminMarker {
 function AdminStatus {
   $elev = $false
   try { $elev = [RetroBar.Win]::SelfElevated() } catch {}
+  # an administrator account, even with its rights not switched on yet
+  # (see Win.CanElevate: the group check used before missed exactly that)
   $can = $elev
-  if (-not $can) {
-    # an administrator account (whose rights are just not switched on yet)
-    try { $can = [bool](@([Security.Principal.WindowsIdentity]::GetCurrent().Groups) | Where-Object { $_.Value -eq 'S-1-5-32-544' }) } catch {}
-  }
+  try { $can = [RetroBar.Win]::CanElevate() } catch {}
   $last = ''
   try { if (Test-Path -LiteralPath $adminResult) { $last = ([IO.File]::ReadAllText($adminResult)).Trim() } } catch {}
   [pscustomobject]@{ elevated = $elev; on = [bool](AdminMarker).on; canElevate = $can; last = $last }
@@ -1370,6 +1388,9 @@ function HandleCmd($body) {
       }
       'alive' { $script:lastAlive = Get-Date; return (J @{ ok = $true }) }
       'barspan' { [RetroBar.Pulse]::SetTop([int]$c.l, [int]$c.r); return (J @{ ok = $true }) }
+      # the "show desktop" corner (dock helper; see DesktopCorner)
+      'corner' { [RetroBar.DesktopCorner]::Set([bool]$c.on, [string]$c.color); return (J @{ ok = $true }) }
+      'showdesktop' { [RetroBar.DesktopCorner]::Toggle(); return (J @{ ok = $true }) }
       'dockspan' { [RetroBar.Pulse]::SetDock([int]$c.bl, [int]$c.br, [int]$c.nl, [int]$c.nr, [int]$c.nt); return (J @{ ok = $true }) }
       'tray' {
         if (-not [RetroBar.Tray]::Running) {

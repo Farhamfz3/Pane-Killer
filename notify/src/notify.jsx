@@ -746,7 +746,11 @@ function App() {
           } else {
             const fresh = items.filter(n => !seen.current.has(n.id)).reverse();
             fresh.forEach(n => seen.current.add(n.id));
-            if (fresh.length && !openRef.current && !hoverRef.current) offerToPill(fresh);
+            if (fresh.length) {
+              const where = openRef.current ? 'the panel is open' : hoverRef.current ? 'the cursor is on it' : null;
+              log('new notification' + (fresh.length > 1 ? 's: ' + fresh.length : '') + ' (' + fresh.map(n => n.app || '?').join(', ') + ')' + (where ? ': not shown, ' + where : ''));
+              if (!where) offerToPill(fresh);
+            }
           }
           setAll(items);
           dropGoneImages(items);
@@ -780,11 +784,15 @@ function App() {
     const req = ++pillReq.current;
     const t = setTimeout(() => {
       pillWait.current.delete(req);
+      log('the pill didn’t answer: shown here instead');
       popup();
     }, 350);
     pillWait.current.set(req, ok => {
       clearTimeout(t);
-      if (!ok) popup();
+      if (!ok) {
+        log('the pill can’t show it now: shown here instead');
+        popup();
+      }
     });
     const ic = iconJobs.current;
     const im = imageJobs.current;

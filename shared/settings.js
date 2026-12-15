@@ -111,6 +111,7 @@ export const DEFAULTS = {
   dockHideDelay: 450,
   dockPreviewDelay: 380, // ms on an open app before its window previews show
   hideTaskbar: true,
+  desktopCorner: true, // the "show desktop" bar in the bottom-right corner
 
   // notifications
   popupSeconds: 6,

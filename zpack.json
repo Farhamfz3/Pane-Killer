@@ -1,7 +1,7 @@
 {
   "$schema": "https://github.com/glzr-io/zebar/raw/v3.3.1/resources/zpack-schema.json",
   "name": "MyRetroStyle",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pane Killer: a retro black-and-white desktop for Windows. A top bar, a dock, a fast search, notifications and more, in place of the taskbar.",
   "tags": [],
   "previewImages": [

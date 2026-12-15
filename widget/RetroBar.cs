@@ -593,6 +593,29 @@ namespace RetroBar {
         return GetTokenInformation(tok, 20, out v, 4, out ret) && v != 0; // TokenElevation
       } finally { CloseHandle(tok); }
     }
+    /* Can this account get administrator rights? Under UAC an
+       administrator's programs start with a "limited" token, in which the
+       Administrators group is switched off (deny-only), so looking for the
+       group in it (what .NET's WindowsIdentity.Groups does) says no. The
+       token's elevation type says it straight: 3 = limited (an
+       administrator whose rights aren't switched on), 2 = full (they are).
+       1 = no split token: UAC off, or a standard account; then the
+       Administrators group decides (with UAC off it's enabled). */
+    public static bool CanElevate() {
+      if (SelfElevated()) return true;
+      IntPtr tok;
+      if (!OpenProcessToken(GetCurrentProcess(), 0x8, out tok)) return false;
+      try {
+        int v, ret;
+        if (GetTokenInformation(tok, 18, out v, 4, out ret)) { // TokenElevationType
+          if (v == 3 || v == 2) return true;
+        }
+      } finally { CloseHandle(tok); }
+      try {
+        return new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+          .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+      } catch (Exception) { return false; }
+    }
     static readonly Dictionary<uint, bool> adminCache = new Dictionary<uint, bool>();
     // a process we can't look inside (its token is closed to us) is one
     // with more rights than us
@@ -1109,16 +1132,37 @@ namespace RetroBar {
     }
 
     /* ---------- Windows taskbar + work area ---------- */
+    // Explorer's taskbar windows only. Pane Killer's own tray reader (Tray,
+    // in the bar's helper) is a hidden window of the same class
+    // ("Shell_TrayWnd"), so tray icons reach it: showing *that* one (when
+    // "Hide the Windows taskbar" was turned off) put a big blank white
+    // window on top of everything.
     public static List<IntPtr> TaskbarWindows() {
       List<IntPtr> list = new List<IntPtr>();
       EnumWindows((h, l) => {
         StringBuilder cls = new StringBuilder(64);
         GetClassName(h, cls, 64);
         string c = cls.ToString();
-        if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") list.Add(h);
+        if ((c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") && IsExplorers(h)) list.Add(h);
         return true;
       }, IntPtr.Zero);
       return list;
+    }
+    static bool IsExplorers(IntPtr h) {
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (pid == 0) return false;
+      string path = PathOf(pid);
+      // (a process we can't look into isn't one of ours: keep it)
+      return path == null || Path.GetFileName(path).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
+    }
+    static IntPtr ExplorerTaskbar() {
+      foreach (IntPtr h in TaskbarWindows()) {
+        StringBuilder cls = new StringBuilder(64);
+        GetClassName(h, cls, 64);
+        if (cls.ToString() == "Shell_TrayWnd") return h;
+      }
+      return IntPtr.Zero;
     }
 
     /* Turn the taskbar's own auto-hide on while the dock runs: Windows then
@@ -1128,7 +1172,7 @@ namespace RetroBar {
     public static void SetAutoHide(bool on) {
       AppBarData d = new AppBarData();
       d.cbSize = Marshal.SizeOf(typeof(AppBarData));
-      d.hWnd = FindWindow("Shell_TrayWnd", null);
+      d.hWnd = ExplorerTaskbar();
       if (d.hWnd == IntPtr.Zero) return;
       int state = (int)SHAppBarMessage(4, ref d).ToUInt32(); // ABM_GETSTATE
       if (on) {
@@ -1718,6 +1762,30 @@ namespace RetroBar {
         LastError = e.Message;
       }
       return "failed";
+    }
+
+    /* A cheap fingerprint of the notification database (how many toasts,
+       the newest one's number). The notify helper asks every 1.5 s and says
+       NOTIF when it changes: Windows doesn't always let the file watcher
+       know (the database is kept open, and its -wal file is rewritten in
+       place, so its size and date often don't change). */
+    public static string Signature() {
+      string live = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft\\Windows\\Notifications\\wpndatabase.db");
+      if (!File.Exists(live)) return "";
+      IntPtr db;
+      if (Open(Z(live), out db, 1, IntPtr.Zero) != 0) {
+        if (db != IntPtr.Zero) CloseDb(db);
+        return null;
+      }
+      try {
+        BusyTimeout(db, 200);
+        IntPtr stmt;
+        if (Prepare(db, Z("SELECT COUNT(*), COALESCE(MAX(Id), 0) FROM Notification WHERE Type = 'toast'"), -1, out stmt, IntPtr.Zero) != 0) return null;
+        try {
+          if (Step(stmt) != 100) return null;
+          return ColInt64(stmt, 0).ToString(CultureInfo.InvariantCulture) + ":" + ColInt64(stmt, 1).ToString(CultureInfo.InvariantCulture);
+        } finally { FinalizeStmt(stmt); }
+      } finally { CloseDb(db); }
     }
 
     /* Latest notifications as JSON. Reads the live database; if Windows has
@@ -2752,7 +2820,9 @@ namespace RetroBar {
         bool changed = isNew;
         if (hwnd != 0) { found.Hwnd = hwnd; found.Uid = uid; }
         if ((flags & 1) != 0) found.Callback = callback;
-        if (ver > 0 && ver <= 4) found.Version = ver;
+        // (the version only comes with NIM_SETVERSION: in NIM_ADD / NIM_MODIFY
+        // the same field is the old balloon timeout, which isn't a version)
+        if (nim == 4 && ver <= 4) found.Version = ver;
         if (tip != null && tip != found.Tip) { found.Tip = tip; changed = true; }
         if (found.Visible != visible) { found.Visible = visible; changed = true; }
         if ((flags & 2) != 0 && hicon != 0 && hicon != found.IconHandle) {
@@ -2919,6 +2989,14 @@ namespace RetroBar {
       else if (action == "enter") msgs = new uint[] { 0x02A1 };
       else if (action == "leave") msgs = new uint[] { 0x02A3 };
       else msgs = new uint[] { 0x0200 };
+      if (click) {
+        // (for the logs: which app, which button, how it's told)
+        uint ap;
+        GetWindowThreadProcessId(hw, out ap);
+        string exe = "";
+        try { exe = Path.GetFileName(Win.PathOf(ap) ?? ""); } catch (Exception) { }
+        Pulse.Say("LOG:tray " + action + " click: " + exe + " (version " + x.Version + ", message 0x" + x.Callback.ToString("x") + ")");
+      }
       foreach (uint m in msgs) Notify(x, m);
       if (x.Version >= 3) {
         uint extra = 0;
@@ -4472,6 +4550,8 @@ namespace RetroBar {
       } catch (Exception e) { Say("LOG:can't watch the notification database (" + e.Message + "); checking it every 15 s instead"); }
     }
     static bool notifWatchOk = false;
+    static long lastNotifSig = 0;
+    static string notifSig = null;
 
     static readonly Dictionary<string, string> appNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     static string AppName(IntPtr h) {
@@ -4527,6 +4607,17 @@ namespace RetroBar {
             notifDirty = false;
             Say("NOTIF");
           }
+          // (and look at the database itself: see Notifs.Signature)
+          if (mode == "notify" && now - lastNotifSig >= 1500) {
+            lastNotifSig = now;
+            string sig = null;
+            try { sig = Notifs.Signature(); } catch (Exception) { }
+            if (sig != null && sig != notifSig) {
+              bool first = notifSig == null;
+              notifSig = sig;
+              if (!first) { notifAt = now; Say("NOTIF"); }
+            }
+          }
           // (no file watcher: look every 15 s instead)
           if (mode == "notify" && !notifWatchOk && now - notifAt >= 15000) {
             notifAt = now;
@@ -4551,6 +4642,7 @@ namespace RetroBar {
                   else if (p.Y < screen.Top + 90) zone = "near";
                 }
               } else {
+                DesktopCorner.Track(p.X, p.Y, screen, lastGame == 1, now);
                 if (p.X >= screen.Left && p.X < screen.Right && p.Y < screen.Bottom) {
                   if (DockBR > DockBL) {
                     // only the edge under the dock brings it up; "near" is the
@@ -6676,6 +6768,213 @@ namespace RetroBar {
         try { using (Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Root)) if (root != null) MuteOne(root, app, true); } catch (Exception) { }
       }
     }
+  }
+
+  /* ---------- "show desktop" corner (the dock's helper) ----------
+     Like the sliver at the far right of the Windows taskbar: push the mouse
+     into the bottom-right corner of the main screen and a little bar comes
+     out of the edge; click it and every window gets out of the way (click
+     it again and they come back): Windows' own "show desktop", through
+     Shell.Application.ToggleDesktop. Pane Killer's bar and dock stay (they
+     sit above other windows).
+     A native window (not a Zebar one), so it needs nothing in Zebar's
+     settings. Shown only while the cursor is in the corner (Pulse's loop
+     calls Track), never while a game is in front. Never takes the focus. */
+  public static class DesktopCorner {
+    /* Just the bar: a layered window drawn with per-pixel alpha
+       (UpdateLayeredWindow). Everything around the bar is all but
+       invisible (alpha 1 of 255), which still catches the mouse, so the
+       whole strip is easy to click while only the bar shows. */
+    class CornerForm : System.Windows.Forms.Form {
+      public bool Hot, Down;
+      public System.Drawing.Color Accent = System.Drawing.Color.FromArgb(242, 242, 242);
+      public CornerForm() {
+        FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+        Cursor = System.Windows.Forms.Cursors.Hand;
+        Text = "Pane Killer show desktop";
+      }
+      protected override bool ShowWithoutActivation { get { return true; } }
+      protected override System.Windows.Forms.CreateParams CreateParams {
+        get {
+          System.Windows.Forms.CreateParams cp = base.CreateParams;
+          cp.ExStyle |= 0x08000000 | 0x80 | 0x8 | 0x80000; // no activate, tool window, topmost, layered
+          return cp;
+        }
+      }
+      protected override void WndProc(ref System.Windows.Forms.Message m) {
+        if (m.Msg == 0x0021) { m.Result = new IntPtr(3); return; } // WM_MOUSEACTIVATE: MA_NOACTIVATE
+        base.WndProc(ref m);
+      }
+      protected override void OnPaintBackground(System.Windows.Forms.PaintEventArgs e) { }
+      protected override void OnPaint(System.Windows.Forms.PaintEventArgs e) { }
+
+      public void Render() {
+        if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
+        float sc;
+        using (System.Drawing.Graphics dg = CreateGraphics()) sc = dg.DpiX / 96f;
+        using (System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
+          using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bmp)) {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(System.Drawing.Color.FromArgb(1, 0, 0, 0)); // (invisible, but clickable)
+            float w = (Hot || Down ? 4f : 3f) * sc, pad = 10f * sc;
+            float x = Width - w - 3f * sc;
+            System.Drawing.Color c = Down ? Accent : Hot ? System.Drawing.Color.FromArgb(235, Accent) : System.Drawing.Color.FromArgb(170, Accent);
+            using (System.Drawing.Drawing2D.GraphicsPath gp = Pill(x, pad, w, Height - pad * 2)) {
+              // a thin dark edge, so it shows on light windows too
+              using (System.Drawing.Pen edge = new System.Drawing.Pen(System.Drawing.Color.FromArgb(110, 0, 0, 0), Math.Max(1f, sc)))
+                g.DrawPath(edge, gp);
+              using (System.Drawing.SolidBrush br = new System.Drawing.SolidBrush(c)) g.FillPath(br, gp);
+            }
+          }
+          Layer(bmp);
+        }
+      }
+      void Layer(System.Drawing.Bitmap bmp) {
+        IntPtr screenDc = GetDC(IntPtr.Zero);
+        IntPtr memDc = CreateCompatibleDC(screenDc);
+        IntPtr hb = IntPtr.Zero, old = IntPtr.Zero;
+        try {
+          hb = bmp.GetHbitmap(System.Drawing.Color.FromArgb(0));
+          old = SelectObject(memDc, hb);
+          LPoint pos = new LPoint(); pos.X = Left; pos.Y = Top;
+          LPoint src = new LPoint();
+          LSize size = new LSize(); size.Cx = bmp.Width; size.Cy = bmp.Height;
+          Blend bl = new Blend(); bl.Op = 0; bl.Flags = 0; bl.Alpha = 255; bl.Format = 1; // AC_SRC_OVER, AC_SRC_ALPHA
+          UpdateLayeredWindow(Handle, screenDc, ref pos, ref size, memDc, ref src, 0, ref bl, 2); // ULW_ALPHA
+        } finally {
+          if (old != IntPtr.Zero) SelectObject(memDc, old);
+          if (hb != IntPtr.Zero) DeleteObject(hb);
+          DeleteDC(memDc);
+          ReleaseDC(IntPtr.Zero, screenDc);
+        }
+      }
+      static System.Drawing.Drawing2D.GraphicsPath Pill(float x, float y, float w, float h) {
+        System.Drawing.Drawing2D.GraphicsPath gp = new System.Drawing.Drawing2D.GraphicsPath();
+        gp.AddArc(x, y, w, w, 180, 180);
+        gp.AddArc(x, y + h - w, w, w, 0, 180);
+        gp.CloseFigure();
+        return gp;
+      }
+      protected override void OnMouseEnter(EventArgs e) { Hot = true; Render(); base.OnMouseEnter(e); }
+      protected override void OnMouseLeave(EventArgs e) { Hot = false; Down = false; Render(); base.OnMouseLeave(e); }
+      protected override void OnMouseDown(System.Windows.Forms.MouseEventArgs e) {
+        if (e.Button == System.Windows.Forms.MouseButtons.Left) { Down = true; Render(); }
+        base.OnMouseDown(e);
+      }
+      protected override void OnMouseUp(System.Windows.Forms.MouseEventArgs e) {
+        bool was = Down;
+        Down = false;
+        Render();
+        if (was && e.Button == System.Windows.Forms.MouseButtons.Left && ClientRectangle.Contains(e.Location)) Toggle();
+        base.OnMouseUp(e);
+      }
+    }
+    [StructLayout(LayoutKind.Sequential)] struct LPoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct LSize { public int Cx, Cy; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct Blend { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref LPoint pos, ref LSize size, IntPtr src, ref LPoint srcPos, int key, ref Blend blend, int flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+
+    static CornerForm form;
+    static volatile bool enabled = true;
+    static bool shown;
+    static long leftAt;
+    static System.Drawing.Color accent = System.Drawing.Color.FromArgb(242, 242, 242);
+
+    public static void Set(bool on, string color) {
+      enabled = on;
+      System.Drawing.Color c;
+      if (TryColor(color, out c)) {
+        accent = c;
+        CornerForm f = form;
+        if (f != null) UiThread.Invoke(() => { f.Accent = c; if (f.Visible) f.Render(); });
+      }
+      if (!on) Hide();
+    }
+    static bool TryColor(string s, out System.Drawing.Color c) {
+      c = System.Drawing.Color.Empty;
+      s = (s ?? "").Trim();
+      Match m = Regex.Match(s, "^#([0-9a-fA-F]{6})$");
+      if (m.Success) {
+        int v = int.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        c = System.Drawing.Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255);
+        return true;
+      }
+      m = Regex.Match(s, "^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)");
+      if (m.Success) {
+        c = System.Drawing.Color.FromArgb(255, Math.Min(255, int.Parse(m.Groups[1].Value)), Math.Min(255, int.Parse(m.Groups[2].Value)), Math.Min(255, int.Parse(m.Groups[3].Value)));
+        return true;
+      }
+      return false;
+    }
+
+    /* Pulse's loop, with the cursor and the dock's screen (every few ms
+       while the mouse moves). */
+    public static void Track(int x, int y, System.Drawing.Rectangle screen, bool game, long now) {
+      if (!enabled || game) { if (shown) Hide(); return; }
+      if (!shown) {
+        // the very corner: the last few pixels of the right edge, low down
+        if (x >= screen.Right - 3 && x < screen.Right + 2 && y >= screen.Bottom - 60 && y < screen.Bottom + 2) Show(screen);
+        return;
+      }
+      CornerForm f = form;
+      if (f == null) return;
+      System.Drawing.Rectangle r = f.Bounds;
+      r.Inflate(10, 10);
+      if (r.Contains(x, y)) { leftAt = 0; return; }
+      if (leftAt == 0) leftAt = now;
+      else if (now - leftAt > 350) Hide();
+    }
+
+    static void Show(System.Drawing.Rectangle screen) {
+      shown = true;
+      leftAt = 0;
+      try {
+        UiThread.Invoke(() => {
+          if (form == null || form.IsDisposed) { form = new CornerForm(); form.Accent = accent; }
+          float sc;
+          using (System.Drawing.Graphics g = form.CreateGraphics()) sc = g.DpiX / 96f;
+          int w = (int)Math.Round(12 * sc), h = (int)Math.Round(72 * sc);
+          form.Bounds = new System.Drawing.Rectangle(screen.Right - w, screen.Bottom - h, w, h);
+          form.Hot = false;
+          form.Down = false;
+          form.Show();
+          form.Render();
+          SetWindowPos(form.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040); // topmost, no move/size/activate, show
+        });
+      } catch (Exception) { }
+    }
+    static void Hide() {
+      shown = false;
+      try {
+        UiThread.Invoke(() => { if (form != null && !form.IsDisposed) form.Hide(); });
+      } catch (Exception) { }
+    }
+
+    // Windows' own "show desktop" (the same as Win+D)
+    public static void Toggle() {
+      object sh = null;
+      try {
+        Type t = Type.GetTypeFromProgID("Shell.Application");
+        sh = Activator.CreateInstance(t);
+        t.InvokeMember("ToggleDesktop", System.Reflection.BindingFlags.InvokeMethod, null, sh, null);
+        Pulse.Say("LOG:show desktop");
+      } catch (Exception e) {
+        Pulse.Say("LOG:show desktop failed: " + e.Message);
+      } finally {
+        if (sh != null) try { Marshal.FinalReleaseComObject(sh); } catch (Exception) { }
+      }
+    }
+
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   }
 
   /* ---------- the timer's ring ----------

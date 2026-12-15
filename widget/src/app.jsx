@@ -1283,11 +1283,21 @@
           { id: 'sleep', label: 'Sleep', glyph: '☾', ask: 'Click again to sleep' },
           { id: 'hibernate', label: 'Hibernate', glyph: '❄', ask: 'Click again to hibernate' },
           { sep: true },
+          // (no asking twice: a click anywhere brings the screen back)
+          { id: 'blackout', label: 'Blackout', glyph: '■', now: true },
+          { id: 'blackout-awake', label: 'Blackout and stay awake', glyph: '■', now: true },
+          { sep: true },
           { id: 'shell-restart', label: 'Restart ' + SHELL_NAME, glyph: '⟳', ask: 'Click again to restart ' + SHELL_NAME },
           { id: 'shell-quit', label: 'Quit ' + SHELL_NAME, glyph: '✕', ask: 'Click again to quit' },
         ];
         const run = async r => {
           if (doing) return;
+          if (r.now) {
+            close();
+            // let the menu fold away first so the blackout fades in cleanly
+            setTimeout(() => helper('blackout', { awake: r.id === 'blackout-awake' }).catch(() => {}), 220);
+            return;
+          }
           if (armed !== r.id) {
             setArmed(r.id);
             clearTimeout(timer.current);
@@ -2430,6 +2440,28 @@
         );
       }
 
+      // when each paired device was last seen connected (kept between restarts)
+      const btSeen = (() => {
+        try {
+          return JSON.parse(localStorage.getItem('pk-bt-seen')) || {};
+        } catch {
+          return {};
+        }
+      })();
+      const btNoteConnected = devs => {
+        let changed = false;
+        const now = Date.now();
+        for (const d of devs || [])
+          if (d.connected) {
+            btSeen[d.id] = now;
+            changed = true;
+          }
+        if (changed)
+          try {
+            localStorage.setItem('pk-bt-seen', JSON.stringify(btSeen));
+          } catch {}
+      };
+      const btLast = d => (d.connected ? Date.now() : Math.max(Number(d.last) || 0, btSeen[d.id] || 0));
       function BtMenu({ ready, close, onStatus }) {
         const [data, setData] = useState(null);
         const [view, setView] = useState('list'); // list | add
@@ -2445,6 +2477,7 @@
           () =>
             helper('bt')
               .then(d => {
+                if (d && !d.error) btNoteConnected([].concat(d.devices || []));
                 if (alive.current && d && !d.error) setData({ ...d, devices: [].concat(d.devices || []) });
                 return d;
               })
@@ -2565,7 +2598,11 @@
           }
         };
 
-        const devices = [...(data?.devices || [])].sort((a, b) => b.connected - a.connected);
+        // connected ones first, then the most recently connected (what
+        // Windows says, or what this menu last saw connected), then by name
+        const devices = [...(data?.devices || [])].sort(
+          (a, b) => b.connected - a.connected || btLast(b) - btLast(a) || String(a.name).localeCompare(String(b.name)),
+        );
 
         if (view === 'add')
           return (
@@ -5443,6 +5480,14 @@
         // starting and every 6 hours (Settings › System can turn this off),
         // a card when there's a newer release, and installing it when asked
         // from anywhere ({type:'pk-update-go'}, see shared/updates.js).
+        // Blackout asked for elsewhere (the search): the main bar does it
+        useEffect(() => {
+          const on = e => {
+            if (e.data?.type === 'pk-blackout' && isMainRef.current()) quiet(helper('blackout', { awake: !!e.data.awake }));
+          };
+          channel?.addEventListener('message', on);
+          return () => channel?.removeEventListener('message', on);
+        }, []);
         const announced = useRef('');
         const updating = useRef(false);
         const runUpdate = async () => {

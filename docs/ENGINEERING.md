@@ -717,3 +717,61 @@ tray pinning and order, game detection, FDM downloads, the bin icon.
   commit 104418e (40 files, SHA-256 c359d13d…). `gh release create` → 403
   from the sandbox; files delivered to `dist\v1.0.0\` for the user to
   publish by hand.
+
+### 2026-12-15: 1.0.1 (friends' first feedback) — NOT pushed/released yet
+- Feedback from two friends' installs (logs: Win 11 Home 25H2 build 26200,
+  1920x1080; Win 11 Pro 26H2 build 26300, 3440x1440; both brightness -1,
+  i.e. desktops). Setup worked on both (Zebar installed, 39 files).
+- **Pill notifications never came:** their notify logs show no "NOTIF" being
+  acted on between polls; the file watcher on wpndatabase.db* didn't fire
+  (the DB is held open by Windows and its -wal is rewritten in place, so
+  size/date often don't change). Fix: `Notifs.Signature()` (COUNT + MAX(Id)
+  of toasts, read-only open, 200 ms busy timeout), checked every 1.5 s in
+  Pulse's loop (notify mode); a change says NOTIF. The watcher stays as a
+  fast path. notify.jsx now logs each new notification and whether the pill
+  took it (or why it was shown as a card / not shown).
+- **"Run as administrator" greyed out:** AdminStatus looked for S-1-5-32-544
+  in `WindowsIdentity.Groups`, which leaves out deny-only groups, i.e. the
+  Administrators group of an admin's normal (UAC-limited) token. New
+  `Win.CanElevate()`: TokenElevationType (18) = 2 or 3 → yes; else
+  WindowsPrincipal.IsInRole(Administrator). (Worked on the dev PC only
+  because Zebar runs elevated there.)
+- **Show desktop corner:** C# `DesktopCorner` (native WinForms window on
+  UiThread, owned by the dock helper; no Zebar config needed). Pulse's loop
+  (dock mode) calls `Track(x, y, screen, game, now)`: cursor in the last 3 px
+  of the right edge, lowest 60 px → shows a 12x72 (dpi-scaled) bar flush with
+  the bottom-right corner; hides 350 ms after the cursor leaves it (+10 px);
+  never during a game. WS_EX_NOACTIVATE | TOOLWINDOW | TOPMOST and
+  MA_NOACTIVATE. Click → `Shell.Application.ToggleDesktop` (= Win+D; again to
+  bring windows back). Dock page sends `corner {on, color}` (setting
+  `desktopCorner`, accent hex). Search: "Show desktop" (`showdesktop`).
+  Settings › Dock: "Show desktop corner". Tour scene `showdesktop`.
+- **Blackout for screens without brightness:** power menu rows Blackout /
+  Blackout and stay awake (no double-click arming); search entries post
+  `pk-blackout {awake}` → main bar runs it (so the pill hides).
+- **Bluetooth order:** BtDevices adds `last` (ms) from
+  HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\<addr>
+  LastConnected (else LastSeen; FILETIME as QWORD or 8 bytes). The bar also
+  remembers when it saw each device connected (localStorage `pk-bt-seen`).
+  Sort: connected, then newest of the two, then name.
+- **Tray left click acting like right click:** not reproduced. Changes: an
+  icon's version is now only taken from NIM_SETVERSION (NIM_ADD/MODIFY carry
+  the balloon timeout in that field), and every tray click is logged
+  ("tray left click: app.exe (version n, message 0x…)") to diagnose.
+- Version 1.0.1 (version.js, zpack.json), RELEASES entry with a Show desktop
+  page and notes.
+- Follow-up (same day): **turning "Hide the Windows taskbar" off (settings or
+  the tour) showed a big blank white window over everything** (looked like a
+  frozen settings window). `Win.TaskbarWindows()` listed every top-level
+  "Shell_TrayWnd", including Pane Killer's own hidden tray reader (Tray, in
+  the bar's helper), and ShowTaskbar showed it. Now only windows owned by
+  explorer.exe count (`IsExplorers`), and SetAutoHide talks to Explorer's
+  own taskbar (`ExplorerTaskbar`), not whatever FindWindow finds first.
+  **Lesson:** anything that looks windows up by the "Shell_TrayWnd" class
+  must skip the tray reader.
+- Show desktop corner: no black box any more. CornerForm is now a layered
+  window drawn with UpdateLayeredWindow (per-pixel alpha): only the bar
+  (accent, 3 px, 4 px when pointed at, thin dark edge) shows; the rest of
+  the 12x72 strip is alpha 1, which is invisible but still clickable.
+- Tray left/right click: not a bug (some apps do the same on both in Windows
+  too). The click logging stays.

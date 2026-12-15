@@ -7,7 +7,7 @@ import { startDragReorder, clickAllowed, moveItem } from '../../shared/drag.js';
 import { openSettingsWindow } from '../../shared/open-settings.js';
 import { makeGlass, useGlassPiece, EASE } from '../../shared/glass.js';
 import { runHelper, lockDownPage, callHelper, makeLog, reportProblem } from '../../shared/life.js';
-import { getSettings, onSettings, num } from '../../shared/settings.js';
+import { getSettings, onSettings, num, ACCENTS } from '../../shared/settings.js';
 lockDownPage();
 
 /* ───────────────────────── settings ───────────────────────── */
@@ -547,6 +547,21 @@ function ContextMenu({ menu, close, actions }) {
 /* ───────────────────────── app ───────────────────────── */
 function App() {
   const { ready, zone, game } = useHelper();
+  // the "show desktop" corner (bottom right; drawn by the helper itself, see
+  // DesktopCorner in RetroBar.cs): on or off, in the accent colour
+  useEffect(() => {
+    if (!ready) return;
+    let last = '';
+    const send = st => {
+      const args = { on: st.desktopCorner !== false, color: (ACCENTS[st.accent] || ACCENTS.mono).color };
+      const k = JSON.stringify(args);
+      if (k === last) return;
+      last = k;
+      quiet(helper('corner', args));
+    };
+    send(getSettings());
+    return onSettings(send);
+  }, [ready]);
   // Pane Killer starting: the icons pop in one by one after the top bar's
   // boot animation (see .shell.booting in styles.css)
   const [booting, setBooting] = useState(() => getSettings().bootAnimation !== false);

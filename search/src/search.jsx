@@ -418,6 +418,9 @@ const COMMANDS = [
   ['playpause', 'Pause/Play', 'pause play resume stop music media song track spotify playback toggle', '⏯\uFE0E', { media: 'playpause' }],
   ['next', 'Next', 'next skip forward song track music media', '⏭\uFE0E', { media: 'next' }],
   ['prev', 'Previous', 'previous back prev last rewind song track music media', '⏮\uFE0E', { media: 'prev' }],
+  ['showdesktop', 'Show desktop', 'show desktop minimize all windows hide windows win d peek', '▭', { pk: 'desktop' }],
+  ['blackout', 'Blackout', 'blackout black screen screen off turn off display dark oled', '■', { pk: 'blackout' }],
+  ['blackoutawake', 'Blackout and stay awake', 'blackout black screen stay awake keep awake no sleep screen off display oled', '■', { pk: 'blackout-awake' }],
   ['bin', 'Recycle Bin', 'trash', '♲', { shell: 'bin' }],
   ['downloads', 'Downloads', 'downloads folder', '⇩', { shell: 'downloads' }],
   ['taskmgr', 'Task Manager', 'processes kill cpu memory', '▤', { run: 'taskmgr.exe' }],
@@ -1573,6 +1576,10 @@ function App() {
       if (a.pk === 'whatsnew') return openTour(zebar, 'whatsnew', {}, log);
       // (Settings › System shows whether there's one, and installs it)
       if (a.pk === 'update') return openSettingsWindow(zebar, 'system', log);
+      if (a.pk === 'desktop') return quiet(helper('showdesktop'));
+      // (the main top bar does it: it hides the pill while the screen is black)
+      if (a.pk === 'blackout' || a.pk === 'blackout-awake')
+        return setTimeout(() => channel?.postMessage({ type: 'pk-blackout', awake: a.pk === 'blackout-awake' }), 350);
       if (a.cmd) return quiet(helper(a.cmd));
       if (a.shell) return quiet(helper('shell', { which: a.shell }));
       if (a.run) return quiet(run(a.run));
