@@ -113,10 +113,9 @@ searches. Feedback sends only what you write and choose to attach.
 
 ## For developers
 
-See [docs/ENGINEERING.md](docs/ENGINEERING.md) for how each part works, the
-build steps, how releases are made (`tools/make_release.py`) and the change
-log. Setup.exe is `installer/Setup.cs`, built on Windows with
-`installer/build.cmd`. The widgets are React (`*/src/*.jsx`), bundled
+Releases are made with `tools/make_release.py`. Setup.exe is
+`installer/Setup.cs`, built on Windows with `installer/build.cmd`. The
+widgets are React (`*/src/*.jsx`), bundled
 with esbuild into each widget's `app.js`. The system side is
 `widget/helper.ps1` plus `widget/RetroBar.cs`, which is compiled on your PC
 the first time Pane Killer runs.

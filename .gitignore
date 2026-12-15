@@ -17,5 +17,5 @@ tools/check-brightness.ps1
 # built files (installer\build.cmd, tools/make_release.py)
 installer/out/
 dist/
-# private notes (working rules)
-docs/*.private.md
+# private notes (the engineering doc, the working rules): kept off GitHub
+docs/
