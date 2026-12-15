@@ -775,3 +775,6 @@ tray pinning and order, game detection, FDM downloads, the bin icon.
   the 12x72 strip is alpha 1, which is invisible but still clickable.
 - Tray left/right click: not a bug (some apps do the same on both in Windows
   too). The click logging stays.
+- **Released 2026-12-15** as GitHub release "V1.0.1" (tag capital V again;
+  the updater and Setup accept v or V) at commit 15df27b. Zip SHA-256
+  ff4e1737…, Setup.exe unchanged from 1.0.0 (05a6460c…).
