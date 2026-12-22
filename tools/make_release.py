@@ -60,11 +60,10 @@ def die(msg):
 
 
 def notes_for(version):
-    js = (
-        "import('" + os.path.join(ROOT, 'shared', 'releases.js').replace('\\', '/') + "')"
-        ".then(m => console.log(JSON.stringify(m.RELEASES)))"
-    )
-    releases = json.loads(subprocess.run(['node', '--input-type=module', '-e', js], check=True, capture_output=True, text=True).stdout)
+    from pathlib import Path
+    uri = Path(ROOT, 'shared', 'releases.js').as_uri()
+    js = "import('" + uri + "').then(m => console.log(JSON.stringify(m.RELEASES)))"
+    releases = json.loads(subprocess.run(['node', '--input-type=module', '-e', js], check=True, capture_output=True, text=True, encoding='utf-8').stdout)
     rel = next((r for r in releases if r.get('version') == version), None)
     if not rel:
         die('shared/releases.js has no entry for ' + version + ' (its notes become the release notes)')
