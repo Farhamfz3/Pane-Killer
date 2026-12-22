@@ -28,6 +28,11 @@ body,
   overflow: hidden;
 }
 
+/* the dock's scale (Settings › Dock › Scale; see shared/zoom.js) */
+#root {
+  zoom: var(--dock-zoom, 1);
+}
+
 body {
   color: var(--fg);
   font-family: var(--font);

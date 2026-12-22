@@ -1,6 +1,6 @@
 // Pane Killer's version. tools/make_release.py checks that it matches
 // zpack.json and the tag of each release.
-export const VERSION = '1.0.2';
+export const VERSION = '1.1.0';
 
 // Where releases (and updates) come from: github.com/<REPO>/releases
 export const REPO = 'Farhamfz3/Pane-Killer';

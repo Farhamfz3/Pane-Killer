@@ -3,7 +3,8 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createRoot } from 'react-dom/client';
 import * as zebar from 'https://esm.sh/zebar@3.0';
 import { runHelper, lockDownPage, callHelper, makeLog } from '../../shared/life.js';
-import { getSettings, onSettings, num } from '../../shared/settings.js';
+import { getSettings, setSettings, onSettings, num } from '../../shared/settings.js';
+import { scaleOf, windowFitter } from '../../shared/zoom.js';
 import { useImageColors } from '../../shared/colors.js';
 import { makeGlass, rectOf, EASE } from '../../shared/glass.js';
 import { openFeedback } from '../../shared/open-feedback.js';
@@ -37,6 +38,29 @@ const PACK_DIR = DIR ? DIR.replace(/[\\/][^\\/]*$/, '') : null;
 const HELPER_PATH = PACK_DIR ? PACK_DIR + '\\widget\\helper.ps1' : null;
 
 const log = makeLog({ zebar, mode: 'notify', tag: '[notify]' });
+
+/* The notification area and pop-ups go with the top bar's scale
+   (Settings › Top bar › Scale): zoom on the whole page, and the window
+   wider to match (it hangs from the screen's right edge). minCss=780 gives
+   room for both the 360px sheet and a 340px warning/popup card side by
+   side without cutting off the left edge. See shared/zoom.js. */
+let NZ = scaleOf(getSettings(), 'barScale');
+const fitter = windowFitter({ tauriWin, edge: 'right', axis: 'w', minCss: 780, log });
+const applyZoom = st => {
+  NZ = scaleOf(st, 'barScale');
+  document.documentElement.style.setProperty('--bar-zoom', String(NZ));
+  return fitter.apply(NZ);
+};
+applyZoom(getSettings());
+onSettings((n, b) => n.barScale !== b.barScale && applyZoom(n));
+{
+  // (Zebar puts the window back to its own size when the screen changes)
+  let t = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(t);
+    t = setTimeout(() => fitter.screenChanged(), 300);
+  });
+}
 window.addEventListener('error', e => !/ResizeObserver loop/.test(e.message) && log('ERROR ' + e.message + ' line ' + e.lineno));
 window.addEventListener('unhandledrejection', e => log('ERROR (promise) ' + (e.reason?.message || e.reason)));
 
@@ -70,7 +94,7 @@ function usePopGlass(ref, id, state, gone) {
     const away = { ...r, x: window.innerWidth + 4 }; // just off the screen's right edge
     if (gone) {
       shown.current = false;
-      return glass.set(id, false, { ...r, x: r.x + gone * 440 }, { r: 8, ms: 280, ease: EASE.out });
+      return glass.set(id, false, { ...r, x: r.x + gone * 440 * NZ }, { r: 8, ms: 280, ease: EASE.out });
     }
     if (state === 'shown') {
       const last = lastRect.current;
@@ -244,7 +268,7 @@ function Popup({ n, icon, image, onOpen, onDismiss, onSwipe, index }) {
           ref.current.classList.add('dragging');
         }
         if (d.moved) {
-          ref.current.style.translate = d.dx + 'px 0';
+          ref.current.style.translate = d.dx / NZ + 'px 0';
           // (glass can't fade: see-through, it only slides)
           if (!glassActive()) ref.current.style.opacity = String(Math.max(0.2, 1 - Math.abs(d.dx) / 260));
           pane.drag(d.dx);
@@ -440,7 +464,7 @@ function SwipeCard({ children, onSwipe, onClick, className, style }) {
           ref.current.classList.add('dragging');
         }
         if (s.moved) {
-          ref.current.style.translate = s.dx + 'px 0';
+          ref.current.style.translate = s.dx / NZ + 'px 0';
           ref.current.style.opacity = String(Math.max(0.2, 1 - Math.abs(s.dx) / 260));
         }
       }}
@@ -554,7 +578,17 @@ function Stack({ g, icon, images, onOpen, onDismiss, index }) {
   );
 }
 
-function Center({ shown, list, icons, images, onOpen, onDismiss, onClearAll, error, innerRef, onHover }) {
+function BellIcon({ muted }) {
+  return (
+    <svg className="nc-bell" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M4.2 10.6c.7-.8 1.1-1.9 1.1-3.3a2.7 2.7 0 0 1 5.4 0c0 1.4.4 2.5 1.1 3.3H4.2z" />
+      <path d="M6.6 12.6a1.6 1.6 0 0 0 2.8 0" />
+      {muted && <path className="nc-bell-slash" d="M2.6 2.6l10.8 10.8" />}
+    </svg>
+  );
+}
+
+function Center({ shown, list, icons, images, onOpen, onDismiss, onClearAll, error, innerRef, onHover, muted, autoMuted, onToggleMute }) {
   // (the "5m" ages only need updating while it's showing)
   useTick(shown ? 30000 : 0);
   const groups = useMemo(() => {
@@ -624,12 +658,20 @@ function Center({ shown, list, icons, images, onOpen, onDismiss, onClearAll, err
       <div className="nc-head" style={{ '--n': 0 }}>
         <span className="nc-label">{list.length ? 'Notifications' : error ? "Couldn't read notifications" : 'No notifications'}</span>
         {list.length > 0 && <span className="nc-num">{list.length}</span>}
+        {(muted || autoMuted) && <span className="nc-muted-tag">{muted ? 'Muted' : 'Game'}</span>}
         <span className="nc-tools">
           {list.length > 0 && (
             <button className="nc-btn" onClick={onClearAll}>
               Clear all
             </button>
           )}
+          <button
+            className={'nc-btn icon' + (muted ? ' active' : autoMuted ? ' auto-muted' : '')}
+            title={muted ? 'Notifications muted — click to unmute' : autoMuted ? 'Muted while gaming — click to mute manually' : 'Mute notifications'}
+            onClick={onToggleMute}
+          >
+            <BellIcon muted={muted || autoMuted} />
+          </button>
           <button className="nc-btn icon" title="Notification settings" onClick={() => quiet(helper('open', { uri: 'ms-settings:notifications' }))}>
             ⚙&#xFE0E;
           </button>
@@ -661,6 +703,21 @@ function App() {
   const hoverRef = useRef(false);
   const [icons, setIcons] = useState({});
   const [images, setImages] = useState({});
+  const [muted, setMuted] = useState(() => !!getSettings().notifsMuted);
+  const [muteInGame, setMuteInGame] = useState(() => getSettings().muteNotifsInGame !== false);
+  const [inGame, setInGame] = useState(false);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const muteInGameRef = useRef(muteInGame);
+  muteInGameRef.current = muteInGame;
+  const inGameRef = useRef(inGame);
+  inGameRef.current = inGame;
+  const autoMuted = !muted && inGame && muteInGame;
+  const effectiveMuted = muted || autoMuted;
+  useEffect(() => {
+    if (effectiveMuted) setPopups([]);
+  }, [effectiveMuted]);
+  const toggleMute = () => setSettings({ notifsMuted: !mutedRef.current });
   const seen = useRef(null); // ids we already know about
   const popRef = useRef(null);
   // Windows' own notification pop-ups: off while Pane Killer shows them
@@ -747,7 +804,15 @@ function App() {
             const fresh = items.filter(n => !seen.current.has(n.id)).reverse();
             fresh.forEach(n => seen.current.add(n.id));
             if (fresh.length) {
-              const where = openRef.current ? 'the panel is open' : hoverRef.current ? 'the cursor is on it' : null;
+              const where = openRef.current
+                ? 'the panel is open'
+                : hoverRef.current
+                  ? 'the cursor is on it'
+                  : mutedRef.current
+                    ? 'notifications are muted'
+                    : inGameRef.current && muteInGameRef.current
+                      ? 'a game is in front'
+                      : null;
               log('new notification' + (fresh.length > 1 ? 's: ' + fresh.length : '') + ' (' + fresh.map(n => n.app || '?').join(', ') + ')' + (where ? ': not shown, ' + where : ''));
               if (!where) offerToPill(fresh);
             }
@@ -773,7 +838,8 @@ function App() {
   live.current = { all, icons, images, openApp: n => openApp(n) };
   const pillReq = useRef(0);
   const pillWait = useRef(new Map());
-  const offerToPill = async fresh => {
+  const startedAt = useRef(Date.now());
+  const offerToPill = async (fresh, retried = false) => {
     const popup = () => setPopups(p => [...fresh, ...p].slice(0, SETTINGS.maxPopups + 2));
     if (!channel) return popup();
     // its pictures first (a moment at most), so the card isn't a letter
@@ -784,9 +850,16 @@ function App() {
     const req = ++pillReq.current;
     const t = setTimeout(() => {
       pillWait.current.delete(req);
+      // Right at startup the top bar widget may still be loading its script;
+      // give it one short retry before falling back to a corner banner.
+      if (!retried && getSettings().pillNotifCards !== false && Date.now() - startedAt.current < 8000) {
+        log('the pill didn’t answer yet (starting up): retrying shortly');
+        setTimeout(() => offerToPill(fresh, true), 1200);
+        return;
+      }
       log('the pill didn’t answer: shown here instead');
       popup();
-    }, 350);
+    }, 400);
     pillWait.current.set(req, ok => {
       clearTimeout(t);
       if (!ok) {
@@ -909,8 +982,10 @@ function App() {
     const on = e => {
       const m = e.data || {};
       if (m.type !== 'bar-menu') return;
-      const w = centerRef.current?.offsetWidth || 360;
-      setMenuOver(!!m.open && m.x1 > window.innerWidth - w - 8);
+      const w = (centerRef.current?.offsetWidth || 360) * NZ;
+      const screenW = m.winW || window.screen.width || window.innerWidth;
+      setMenuOver(!!m.open && m.x1 > screenW - w - 8);
+      if (m.open && clickOnlyRef.current && openRef.current) setOpen(false);
     };
     channel.addEventListener('message', on);
     return () => channel.removeEventListener('message', on);
@@ -918,14 +993,17 @@ function App() {
   // (the top bar leaves a gap in its edge line where the sheet hangs: w)
   const sheetEmpty = list.length === 0;
   useEffect(() => {
-    channel?.postMessage({ type: 'center', open: sheetShown, w: centerRef.current?.offsetWidth || 0 });
+    channel?.postMessage({ type: 'center', open: sheetShown, w: (centerRef.current?.offsetWidth || 0) * NZ });
   }, [sheetShown, sheetEmpty]);
+  const lastBarTitle = useRef('');
+  const clickOnlyRef = useRef(getSettings().notifCenterTrigger === 'click');
   useEffect(() => {
     if (!channel) return;
     const on = e => {
       const t = e.data?.type;
       if (t === 'bar-mode') {
         if (e.data.main === false) return; // (the sheet hangs from the main screen's bar)
+        if (e.data.title) lastBarTitle.current = e.data.title;
         // It comes down with the bar, from behind it: so this window goes
         // right under the bar's (see Win.PlaceBelow), and it starts when the
         // bar starts sliding down ('full').
@@ -933,18 +1011,36 @@ function App() {
           quiet(helper('below', { title: e.data.title }));
         const show = e.data.mode === 'full' && !e.data.intro;
         barShowRef.current = show;
-        // keep it while the cursor is on it, then close once it leaves
-        if (show || !hoverRef.current) setOpen(show);
-        else watchLeave();
-        if (show) setPopups([]);
+        if (clickOnlyRef.current) {
+          // Click-only mode: never auto-open with the bar; still close when bar leaves
+          if (!show && openRef.current) {
+            if (!hoverRef.current) setOpen(false);
+            else watchLeave();
+          }
+        } else {
+          // keep it while the cursor is on it, then close once it leaves
+          if (show || !hoverRef.current) setOpen(show);
+          else watchLeave();
+          if (show) setPopups([]);
+        }
+      }
+      if (t === 'center-toggle') {
+        const next = !openRef.current;
+        if (next && lastBarTitle.current && helperPort) quiet(helper('below', { title: lastBarTitle.current }));
+        setOpen(next);
+        if (next) setPopups([]);
       }
       if (t === 'hello') {
         channel.postMessage({ type: 'unread', count: listRef.current.length });
-        channel.postMessage({ type: 'center', open: sheetRef.current, w: centerRef.current?.offsetWidth || 0 });
+        channel.postMessage({ type: 'center', open: sheetRef.current, w: (centerRef.current?.offsetWidth || 0) * NZ });
+      }
+      if (t === 'pk-game') {
+        setInGame(!!e.data.on);
       }
     };
     channel.addEventListener('message', on);
     channel.postMessage({ type: 'bar-mode?' });
+    channel.postMessage({ type: 'pk-game?' });
     return () => channel.removeEventListener('message', on);
   }, []);
   const listRef = useRef(list);
@@ -1047,9 +1143,23 @@ function App() {
     );
   };
 
-  // (a new "pop-ups at once" setting shows straight away)
+  // (a new "pop-ups at once" / mute / glass setting shows straight away)
   const [, setSettingsVer] = useState(0);
-  useEffect(() => onSettings((n, b) => (n.maxPopups !== b.maxPopups || n.seeThrough !== b.seeThrough) && setSettingsVer(v => v + 1)), []);
+  useEffect(
+    () =>
+      onSettings((n, b) => {
+        if (n.notifsMuted !== b.notifsMuted) setMuted(!!n.notifsMuted);
+        if (n.muteNotifsInGame !== b.muteNotifsInGame) setMuteInGame(n.muteNotifsInGame !== false);
+        if (n.notifCenterTrigger !== b.notifCenterTrigger) {
+          const clickOnly = n.notifCenterTrigger === 'click';
+          clickOnlyRef.current = clickOnly;
+          if (clickOnly) setOpen(false);
+          else if (barShowRef.current) setOpen(true);
+        }
+        if (n.maxPopups !== b.maxPopups || n.seeThrough !== b.seeThrough) setSettingsVer(v => v + 1);
+      }),
+    [],
+  );
   // see-through bars: the helper keeps the glass (see shared/glass.js)
   glassReady = !!ready && !!helperPort;
   const seeThrough = !!getSettings().seeThrough;
@@ -1065,6 +1175,7 @@ function App() {
   const centerRef = useRef(null);
   const sheetRef = useRef(false);
   sheetRef.current = sheetShown;
+  const animUntil = useRef(0);
   const applyRegion = useCallback(() => {
     if (!helperPort) return;
     const dpr = window.devicePixelRatio || 1;
@@ -1073,11 +1184,15 @@ function App() {
     if (sheetRef.current) {
       // (where it ends up: it may still be sliding down)
       const c = rectOf(centerRef.current);
-      if (c && c.h > 0) boxes.push({ left: c.x - 24, top: c.y, right: c.x + c.w, bottom: c.y + c.h + 24 });
+      if (c && c.h > 0) boxes.push({ left: c.x - 24 * NZ, top: c.y, right: c.x + c.w, bottom: c.y + c.h + 24 * NZ });
     }
     if (visiblePopupsRef.current) {
       const pr = popRef.current?.getBoundingClientRect();
-      if (pr && pr.height >= 30) boxes.push({ left: pr.left - 6, top: pr.top - 6, right: pr.right + 6, bottom: pr.bottom + 6 });
+      // While a popup is springing in from the right, --spring overshoots left
+      // by ~50px; keep extra left margin until the bounce settles so the card
+      // isn't clipped by SetWindowRgn.
+      const leftPad = Date.now() < animUntil.current ? 70 * NZ : 12 * NZ;
+      if (pr && pr.height >= 30 * NZ) boxes.push({ left: pr.left - leftPad, top: pr.top - 10 * NZ, right: pr.right + 12 * NZ, bottom: pr.bottom + 12 * NZ });
     }
     if (!boxes.length) return quiet(helper('region', { x: 0, y: 0, w: 0, h: 0, r: 0 }));
     const left = Math.min(...boxes.map(b => b.left));
@@ -1118,10 +1233,16 @@ function App() {
     const cards = visiblePopups.length + problems.length;
     const more = cards > shownCards.current;
     shownCards.current = cards;
+    if (more) animUntil.current = Date.now() + 760;
     if (sheetShown || more) applyRegion();
     const t = setTimeout(applyRegion, sheetShown ? 60 : more ? 80 : 620);
-    return () => clearTimeout(t);
-  }, [ready, sheetShown, visiblePopups.length, problems.length, images]);
+    // Re-clip once the spring entrance or .popups slide transition settles
+    const t2 = more || (sheetShown && cards > 0) ? setTimeout(applyRegion, more ? 800 : 380) : null;
+    return () => {
+      clearTimeout(t);
+      clearTimeout(t2);
+    };
+  }, [ready, sheetShown, sheetEmpty, visiblePopups.length, problems.length, images]);
   // the sheet changes height as cards come, go and fan out
   useEffect(() => {
     const el = centerRef.current;
@@ -1132,7 +1253,7 @@ function App() {
   }, []);
 
   return (
-    <div className={'shell' + (sheetShown ? ' center-open' : '')}>
+    <div className={'shell' + (sheetShown ? ' center-open' : '') + (sheetEmpty ? ' center-empty' : '')}>
       <div className="popups" ref={popRef}>
         {problems.map((p, i) => (
           <Problem key={p.key} p={p} index={i} onDone={k => setProblems(l => l.filter(x => x.key !== k))} onAction={problemAction} />
@@ -1164,6 +1285,9 @@ function App() {
         onDismiss={dismiss}
         onClearAll={clearAll}
         onHover={onHover}
+        muted={muted}
+        autoMuted={autoMuted}
+        onToggleMute={toggleMute}
       />
     </div>
   );

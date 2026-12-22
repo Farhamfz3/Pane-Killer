@@ -404,8 +404,38 @@ namespace PaneKillerSetup {
         if (m != null) m.Invoke(null, args);
       } catch (Exception e) { Log.Write("tidy: " + type + "." + method + ": " + e.Message); }
     }
-    // (the same as Banners.RestoreAll in widget/RetroBar.cs)
+    [ComImport, Guid("F53321FA-34F8-4B7F-B9A3-361877CB94CF")]
+    class QuietHoursSettingsCom { }
+    [ComImport, Guid("6BFF4732-81EC-4FFB-AE67-B6C1BC29631F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IQuietHoursSettings {
+      [PreserveSig] int get_UserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] out string profileId);
+      [PreserveSig] int put_UserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] string profileId);
+    }
+
+    // Fallback when no RetroBar DLL is around: restores both the new
+    // QuietHours DND backup and any legacy per-app banners-backup.txt.
     static void RestoreBanners() {
+      string dndFile = Path.Combine(P.Data, "dnd-backup.txt");
+      if (File.Exists(dndFile)) {
+        try {
+          string saved = File.ReadAllText(dndFile).Trim();
+          if (saved.Length > 0) {
+            object obj = null;
+            try {
+              obj = new QuietHoursSettingsCom();
+              IQuietHoursSettings qh = (IQuietHoursSettings)obj;
+              string cur;
+              if (qh.get_UserSelectedProfile(out cur) == 0 &&
+                  string.Equals(cur, "Microsoft.QuietHoursProfile.AlarmsOnly", StringComparison.OrdinalIgnoreCase)) {
+                qh.put_UserSelectedProfile(saved);
+              }
+            } finally {
+              if (obj != null) try { Marshal.ReleaseComObject(obj); } catch (Exception) { }
+            }
+          }
+        } catch (Exception e) { Log.Write("tidy (dnd): " + e.Message); }
+        try { File.Delete(dndFile); } catch (Exception) { }
+      }
       string file = Path.Combine(P.Data, "banners-backup.txt");
       if (!File.Exists(file)) return;
       using (RegistryKey root = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings", true)) {

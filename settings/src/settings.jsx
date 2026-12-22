@@ -177,7 +177,9 @@ function Seg({ value, options, onPick, wrap }) {
 
 // A slider for a number setting. While it's dragged the new value is saved
 // a few times a second (so you see the change happen), and once at the end.
-function Range({ value, min, max, step = 1, format = v => String(v), onChange }) {
+// (onRelease: only send the value when the slider is let go, for settings
+// that are slow to apply, like the scales that resize windows)
+function Range({ value, min, max, step = 1, format = v => String(v), onChange, onRelease = false }) {
   const [local, setLocal] = useState(null);
   const [drag, setDrag] = useState(false);
   const ref = useRef(null);
@@ -203,6 +205,10 @@ function Range({ value, min, max, step = 1, format = v => String(v), onChange })
   const set = x => {
     if (x === v) return;
     setLocal(x);
+    if (onRelease) {
+      pending.current = x;
+      return;
+    }
     const wait = 120 - (Date.now() - last.current);
     if (wait <= 0) commit(x);
     else {
@@ -949,6 +955,11 @@ function BarPage({ s, set }) {
   const q = useContext(Query);
   return (
     <>
+      <Group title="Size">
+        <Row label="Scale" sub="Makes the whole top bar bigger or smaller: its icons and text, its menus, and the notification area and pop-ups that hang from it. Handy on very high-resolution screens, where everything can look tiny." words="scale size bigger smaller zoom top bar text icons high resolution 4k dpi">
+          <Range value={s.barScale ?? 1} min={0.75} max={2} step={0.05} format={v => Math.round(v * 100) + '%'} onRelease onChange={v => set({ barScale: v })} />
+        </Row>
+      </Group>
       {matches(q, 'layout arrange order reorder move hide items top bar what’s on') && (
         <Group title="What’s on the bar">
           <LayoutEditor s={s} />
@@ -964,6 +975,28 @@ function BarPage({ s, set }) {
         </Row>
         {s.barAutoHide && (
           <>
+            <Row
+              label="Trigger area width"
+              sub="How wide the active zone along the top edge of the screen is for bringing the top bar down. “Auto” matches the pill; higher values widen it up to the full width of the screen."
+              words="trigger area width edge hover zone top bar reveal wide span"
+              below={
+                <div className="trigger-bar" aria-hidden="true">
+                  <span
+                    className={'trigger-fill' + (!(s.barTriggerWidth > 0) ? ' auto' : '')}
+                    style={{ width: (s.barTriggerWidth > 0 ? s.barTriggerWidth : 18) + '%' }}
+                  />
+                </div>
+              }
+            >
+              <Range
+                value={s.barTriggerWidth ?? 0}
+                min={0}
+                max={100}
+                step={5}
+                format={v => (v === 0 ? 'Auto' : v + '%')}
+                onChange={v => set({ barTriggerWidth: v })}
+              />
+            </Row>
             <Row label="Show delay" sub="How long the pointer has to rest against the top edge before the bar appears. A short delay stops it from opening by accident." words="reveal delay show comes out">
               <Range value={s.barRevealDelay} min={0} max={800} step={25} format={ms} onChange={v => set({ barRevealDelay: v })} />
             </Row>
@@ -1003,6 +1036,9 @@ function PillPage({ s, set }) {
   return (
     <>
       <Group title="Look">
+        <Row label="Scale" sub="Makes the pill at the top of the screen bigger or smaller, along with the cards it shows (songs, timers, notifications)." words="scale size bigger smaller zoom pill high resolution 4k dpi">
+          <Range value={s.pillScale ?? 1} min={0.75} max={2} step={0.05} format={v => Math.round(v * 100) + '%'} onRelease onChange={v => set({ pillScale: v })} />
+        </Row>
         <Row label="Background opacity" sub="How solid the pill’s black background is. At 0% only its contents are visible; at 100% it is fully black." words="pill opacity transparency background">
           <Range value={s.pillOpacity} min={0} max={100} format={v => v + '%'} onChange={v => set({ pillOpacity: v })} />
         </Row>
@@ -1068,6 +1104,11 @@ function PillPage({ s, set }) {
 function DockPage({ s, set }) {
   return (
     <>
+      <Group title="Size">
+        <Row label="Scale" sub="Makes the whole dock bigger or smaller: its icons, names, previews and menus. To change only the icons, use Icon size." words="scale size bigger smaller zoom dock high resolution 4k dpi">
+          <Range value={s.dockScale ?? 1} min={0.75} max={2} step={0.05} format={v => Math.round(v * 100) + '%'} onRelease onChange={v => set({ dockScale: v })} />
+        </Row>
+      </Group>
       <Group title="Showing and hiding">
         <Row
           label="Auto-hide the dock"
@@ -1118,6 +1159,20 @@ function NotifPage({ s, set }) {
   return (
     <Group>
       <Row
+        label="Notification area"
+        sub="Open the notification list automatically whenever the top bar drops down, or only when you click the bell button on the right of the top bar (which lights up with a count when unread notifications are waiting)."
+        words="notification area center sheet trigger click button bell bar auto open"
+      >
+        <Seg
+          value={s.notifCenterTrigger === 'click' ? 'click' : 'auto'}
+          options={[
+            ['auto', 'With top bar'],
+            ['click', 'On click'],
+          ]}
+          onPick={v => set({ notifCenterTrigger: v })}
+        />
+      </Row>
+      <Row
         label="Show on the pill"
         sub="New notifications expand out of the pill at the top of the screen. When off, they appear as pop-ups in the top-right corner instead."
         words="notification card pill popup"
@@ -1131,9 +1186,23 @@ function NotifPage({ s, set }) {
         <Seg value={s.maxPopups} options={[1, 2, 3, 4, 5].map(n => [n, String(n)])} onPick={v => set({ maxPopups: v })} />
       </Row>
       <Row
+        label="Mute notifications"
+        sub="Stops notification pop-ups and pill cards while keeping every notification in the notification centre. You can also toggle this from the bell button in the notification area."
+        words="notification mute quiet do not disturb dnd silence bell"
+      >
+        <Toggle on={!!s.notifsMuted} onChange={v => set({ notifsMuted: v })} />
+      </Row>
+      <Row
+        label="Mute in games"
+        sub="Automatically mutes notification pop-ups and pill cards while a game is detected in front. Notifications still collect in the notification centre so you don’t miss them."
+        words="notification mute game gaming auto quiet do not disturb dnd fullscreen"
+      >
+        <Toggle on={s.muteNotifsInGame !== false} onChange={v => set({ muteNotifsInGame: v })} />
+      </Row>
+      <Row
         label="Hide Windows’ own pop-ups"
-        sub="Windows normally shows its own pop-up for every notification too, so you’d see each one twice. While Pane Killer is running, Windows’ pop-ups are switched off for every app; the notifications still arrive here as usual. When Pane Killer closes (or you turn this off), each app’s pop-up setting goes back to exactly how it was. Apps you’ve already muted in Windows stay muted, and alarms keep their own pop-ups so you can snooze them."
-        words="notification windows banner popup double twice duplicate mute toast"
+        sub="Windows normally shows its own pop-up for every notification too, so you’d see each one twice. While Pane Killer is running, it switches Windows to Alarms-only Do Not Disturb so notifications still arrive here without Windows popping them up as well. Alarms still ring natively, and your previous Do Not Disturb setting is restored when Pane Killer closes or you turn this off."
+        words="notification windows banner popup double twice duplicate mute toast do not disturb dnd focus assist"
       >
         <Toggle on={s.hideWindowsPopups !== false} onChange={v => set({ hideWindowsPopups: v })} />
       </Row>
@@ -1186,6 +1255,117 @@ function DownloaderPage({ s }) {
   );
 }
 
+const DIM_STOPS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1200, 1800];
+const fmtDimAfter = sec => (sec < 60 ? sec + ' s' : sec % 60 === 0 ? sec / 60 + ' min' : (sec / 60).toFixed(1) + ' min');
+function dimStopIndex(sec) {
+  let best = 0;
+  let bestDiff = Infinity;
+  for (let i = 0; i < DIM_STOPS.length; i++) {
+    const d = Math.abs(DIM_STOPS[i] - sec);
+    if (d < bestDiff) {
+      bestDiff = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function DimmerPreviewButton({ s }) {
+  const [busy, setBusy] = useState(false);
+  const run = () => {
+    setBusy(true);
+    barHelper(
+      'dimmer',
+      {
+        preview: true,
+        amount: Math.round(num(s.dimAmount, 10, 95, 60)),
+        blur: !!s.dimBlur,
+        blurAmount: Math.round(num(s.dimBlurAmount, 10, 100, 70)),
+      },
+      4000,
+    )
+      .catch(err => reportProblem({ title: 'Couldn’t preview screen dimmer', detail: err.message, key: 'dimmer-preview' }))
+      .finally(() => setTimeout(() => setBusy(false), 600));
+  };
+  return (
+    <button className="btn" disabled={busy} onClick={run}>
+      {busy ? 'Dimming…' : 'Preview'}
+    </button>
+  );
+}
+
+function DimmerPage({ s, set }) {
+  const idx = dimStopIndex(num(s.dimAfter, 5, 3600, 120));
+  return (
+    <>
+      <Group title="Auto dim">
+        <Row
+          label="Dim screen when idle"
+          sub="Smoothly dims every monitor with a see-through dark overlay after you stop moving the mouse or typing. Moving the mouse or pressing any key smoothly brings the screen right back."
+          words="screen dimmer idle dim dark overlay fade away afk sleep oled"
+        >
+          <Toggle on={!!s.dimEnabled} onChange={v => set({ dimEnabled: v })} />
+        </Row>
+        <Row
+          label="Dim after"
+          sub="How long without mouse or keyboard activity before the screen starts dimming."
+          words="screen dimmer idle wait delay time seconds minutes"
+        >
+          <Range
+            value={idx}
+            min={0}
+            max={DIM_STOPS.length - 1}
+            step={1}
+            format={i => fmtDimAfter(DIM_STOPS[Math.round(i)] ?? 120)}
+            onChange={i => set({ dimAfter: DIM_STOPS[Math.round(i)] ?? 120 })}
+          />
+        </Row>
+        <Row
+          label="Dimming strength"
+          sub="How dark the overlay gets once fully dimmed."
+          words="screen dimmer darkness opacity strength amount level"
+        >
+          <Range value={num(s.dimAmount, 10, 95, 60)} min={10} max={95} step={5} format={v => Math.round(v) + '%'} onChange={v => set({ dimAmount: Math.round(v) })} />
+        </Row>
+        <Row
+          label="Pause in games & full-screen"
+          sub="Won’t dim while a game or full-screen video is in front."
+          words="screen dimmer pause game fullscreen video watch movie"
+        >
+          <Toggle on={s.dimSkipFullscreen !== false} onChange={v => set({ dimSkipFullscreen: v })} />
+        </Row>
+      </Group>
+      <Group title="Blur">
+        <Row
+          label="Blur screen when dimming"
+          sub="Smoothly blurs the screen alongside the dimming overlay, and clears smoothly as soon as you come back."
+          words="screen dimmer blur frost privacy smooth"
+        >
+          <Toggle on={!!s.dimBlur} onChange={v => set({ dimBlur: v })} />
+        </Row>
+        {!!s.dimBlur && (
+          <Row
+            label="Blur strength"
+            sub="How soft the screen blur gets once fully applied."
+            words="screen dimmer blur amount strength radius intensity"
+          >
+            <Range value={num(s.dimBlurAmount, 10, 100, 70)} min={10} max={100} step={5} format={v => Math.round(v) + '%'} onChange={v => set({ dimBlurAmount: Math.round(v) })} />
+          </Row>
+        )}
+      </Group>
+      <Group title="Test">
+        <Row
+          label="Preview"
+          sub="Applies your current dimming and blur right away so you can see how it looks. Move the mouse or press any key to fade it back out."
+          words="screen dimmer preview test try now"
+        >
+          <DimmerPreviewButton s={s} />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
 function SystemPage({ s, set }) {
   const [admin, setAdmin] = useState(null);
   return (
@@ -1234,6 +1414,7 @@ const PAGES = [
   { id: 'notifications', label: 'Notifications', glyph: '◫', Page: NotifPage },
   { id: 'search', label: 'Search', glyph: '⌕', Page: SearchPage },
   { id: 'downloader', label: 'Downloader', glyph: '⇩', Page: DownloaderPage },
+  { id: 'dimmer', label: 'Screen dimmer', glyph: '☾', Page: DimmerPage },
   { id: 'system', label: 'System', glyph: '⚙', Page: SystemPage },
 ];
 const PAGE_IDS = new Set(PAGES.map(p => p.id));

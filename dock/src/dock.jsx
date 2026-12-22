@@ -8,6 +8,13 @@ import { openSettingsWindow } from '../../shared/open-settings.js';
 import { makeGlass, useGlassPiece, EASE } from '../../shared/glass.js';
 import { runHelper, lockDownPage, callHelper, makeLog, reportProblem } from '../../shared/life.js';
 import { getSettings, onSettings, num, ACCENTS } from '../../shared/settings.js';
+import { scaleOf, windowFitter } from '../../shared/zoom.js';
+
+/* The dock's scale (Settings › Dock › Scale): zoom on the whole page (see
+   shared/zoom.js). Z converts between on-screen px (mouse, rects, the
+   window) and the dock's own layout px (offsets, CSS lengths): on-screen =
+   layout × Z. */
+let Z = scaleOf(getSettings(), 'dockScale');
 lockDownPage();
 
 /* ───────────────────────── settings ───────────────────────── */
@@ -427,12 +434,13 @@ function Preview({ preview, item, icon, onPick, onCloseWin, onEnter, onLeave }) 
 
   if (!item || !wins.length) return null;
   const total = wins.length * CARD_W + (wins.length - 1) * 8 + 16;
-  const left = clamp(preview.x - total / 2, 8, window.innerWidth - total - 8);
+  // (preview.x and .bottom are on-screen px; this box is in layout px)
+  const left = clamp(preview.x / Z - total / 2, 8, window.innerWidth / Z - total - 8);
   return (
     <div
       ref={boxRef}
       className={'preview ' + (open ? 'open' : '')}
-      style={{ left, bottom: preview.bottom, '--origin': preview.x - left + 'px' }}
+      style={{ left, bottom: preview.bottom / Z, '--origin': preview.x / Z - left + 'px' }}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
     >
@@ -512,12 +520,12 @@ function ContextMenu({ menu, close, actions }) {
     }
   }
   const w = 240;
-  const left = clamp(menu.x - w / 2, 8, window.innerWidth - w - 8);
+  const left = clamp(menu.x / Z - w / 2, 8, window.innerWidth / Z - w - 8);
   return (
     <div
       ref={boxRef}
       className={'ctx ' + (open ? 'open' : '')}
-      style={{ left, width: w, bottom: menu.bottom, '--origin': menu.x - left + 'px' }}
+      style={{ left, width: w, bottom: menu.bottom / Z, '--origin': menu.x / Z - left + 'px' }}
       onMouseDown={e => e.stopPropagation()}
     >
       <div className="ctx-title">{item.name}</div>
@@ -542,6 +550,47 @@ function ContextMenu({ menu, close, actions }) {
       )}
     </div>
   );
+}
+
+/* Instant startup cache: keeps the last known pins and their icons in
+   localStorage so the dock renders its full pinned bar on frame 1 while
+   the helper starts up and refreshes live data in the background. */
+const PINS_CACHE_KEY = 'pk-dock-pins';
+const ICONS_CACHE_KEY = 'pk-dock-icons';
+const iconFetchSize = () => Math.round(SETTINGS.iconSize * SETTINGS.magnify * (window.devicePixelRatio || 1) * Z);
+function readCachedPins() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PINS_CACHE_KEY) || 'null');
+    return Array.isArray(v) ? v.filter(p => p && typeof p.path === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function saveCachedPins(list) {
+  try {
+    localStorage.setItem(PINS_CACHE_KEY, JSON.stringify(list));
+  } catch {}
+}
+function readCachedIcons() {
+  try {
+    const v = JSON.parse(localStorage.getItem(ICONS_CACHE_KEY) || 'null');
+    if (v && v.map && typeof v.map === 'object') return { size: Number(v.size) || 0, map: v.map };
+  } catch {}
+  return { size: 0, map: {} };
+}
+function saveCachedIcons(size, pinPaths, iconsMap) {
+  try {
+    const map = {};
+    let count = 0;
+    for (const p of pinPaths) {
+      const url = iconsMap[p];
+      if (typeof url === 'string' && url.length < 65536 && count < 40) {
+        map[p] = url;
+        count++;
+      }
+    }
+    localStorage.setItem(ICONS_CACHE_KEY, JSON.stringify({ size, map }));
+  } catch {}
 }
 
 /* ───────────────────────── app ───────────────────────── */
@@ -576,11 +625,18 @@ function App() {
   });
   const gameRef = useRef(game);
   gameRef.current = game;
-  const [pins, setPins] = useState([]);
+  const initCache = useMemo(() => readCachedIcons(), []);
+  const [pins, setPinsState] = useState(readCachedPins);
+  const setPins = useCallback(list => {
+    setPinsState(list);
+    saveCachedPins(list);
+  }, []);
   const [wins, setWins] = useState({ active: null, apps: [] });
   const [binCount, setBinCount] = useState(0);
-  const [icons, setIcons] = useState({});
-  const requested = useRef(new Set());
+  const [icons, setIcons] = useState(() => initCache.map);
+  const requested = useRef(
+    new Set(initCache.size === iconFetchSize() ? Object.keys(initCache.map) : []),
+  );
   const [shown, setShown] = useState(true);
   const shownRef = useRef(true);
   const [menu, setMenu] = useState(null);
@@ -640,10 +696,9 @@ function App() {
   );
   useEffect(() => {
     if (!ready) return;
-    // Hiding the taskbar also switches on its auto-hide, so Windows gives
-    // apps the whole screen by itself (restored when the dock closes).
-    quiet(helper('taskbar', { hide: SETTINGS.hideWindowsTaskbar }));
+    // Fetch pins right away; taskbar auto-hide runs off-thread in C#.
     quiet(helper('pins').then(p => Array.isArray(p) && setPins(p)));
+    quiet(helper('taskbar', { hide: SETTINGS.hideWindowsTaskbar }));
   }, [ready]);
   // Windows tells the helper when windows change, so we only ask then (plus
   // a slow backup check in case something slipped past).
@@ -667,14 +722,18 @@ function App() {
       clearTimeout(pending);
     };
   }, [ready, shown]);
-  // Recycle Bin count: when the dock shows, then every 30s while it's up
+  // Recycle Bin count: slightly deferred at startup so it never competes
+  // with pins/wins, then every 30s while the dock is up.
   useEffect(() => {
     if (!ready) return;
     const get = () => quiet(helper('bin').then(b => b && setBinCount(b.items)));
-    get();
-    if (!shown) return;
+    const first = setTimeout(get, 600);
+    if (!shown) return () => clearTimeout(first);
     const t = setInterval(get, 30000);
-    return () => clearInterval(t);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
   }, [ready, shown]);
 
   const items = useMemo(() => {
@@ -694,15 +753,39 @@ function App() {
     // ID tells them apart, never the program or its folder
     const webApp = p => /--app-id=|--app=/i.test(p.args || '');
     const base = x => lower(x).replace(/^.*[\\/]/, '').replace(/\.exe$/, '');
+    // Subfolders under a launcher where installed games or other separate
+    // apps live (e.g. Steam\steamapps\common\..., GOG Galaxy\Games\...).
+    // Those must never be grouped onto the launcher's pin.
+    const librarySub = /(^|\\)(steamapps|games|common|apps|library|installed|instances|modpacks|roms|downloads)(\\|$)/i;
+    // Subfolders that genuinely belong to the pinned app itself (Squirrel's
+    // app-1.x, runtime/bin folders like Steam's bin\cef\...\steamwebhelper.exe,
+    // or a versioned folder). Arbitrary game folders inside a launcher fail this.
+    const appSub = /^(app-[^\\]+|v?\d+(?:\.\d+)+|bin|bin64|bin32|win64|win32|x64|x86|amd64|current|latest|application|client|portal|launcher|runtime|resources|cef|binaries|system|program)(\\|$)/i;
+    const inOwnAppDir = (p, a) => {
+      if (webApp(p)) return false;
+      const t = exeOf(p);
+      const d = dirOf(t);
+      if (!/\.exe$/i.test(t || '') || generic(d) || !a.key.startsWith(d + '\\')) return false;
+      const rel = a.key.slice(d.length + 1);
+      if (librarySub.test(rel)) return false;
+      return !rel.includes('\\') || appSub.test(rel);
+    };
+    const nameRelated = (p, a) => {
+      const ab = base(a.path);
+      const pb = base(exeOf(p));
+      const pn = lower(p.name).replace(/[^a-z0-9]+/g, '');
+      const an = lower(a.name).replace(/[^a-z0-9]+/g, '');
+      const abc = ab.replace(/[^a-z0-9]+/g, '');
+      const pbc = pb.replace(/[^a-z0-9]+/g, '');
+      if (pbc.length >= 3 && pbc !== 'update' && pbc !== 'launcher' && (abc.includes(pbc) || pbc.includes(abc))) return true;
+      if (pn.length >= 3 && (abc.includes(pn) || (an && (an.includes(pn) || pn.includes(an))))) return true;
+      return false;
+    };
     const tests = [
       (p, a) => p.aumid && (a.ids || []).some(id => lower(id) === lower(p.aumid)),
       (p, a) => !webApp(p) && exeOf(p) && a.key === lower(exeOf(p)),
-      (p, a) => {
-        if (webApp(p)) return false;
-        const t = exeOf(p);
-        const d = dirOf(t);
-        return /\.exe$/i.test(t || '') && !generic(d) && a.key.startsWith(d + '\\');
-      },
+      (p, a) => inOwnAppDir(p, a) && nameRelated(p, a),
+      (p, a) => inOwnAppDir(p, a),
       (p, a) => lower(p.name) && (lower(p.name) === lower(a.name) || lower(p.name) === base(a.path)),
     ];
     const match = new Map(); // pin path -> app
@@ -751,10 +834,11 @@ function App() {
     return { pinned, running };
   }, [pins, wins]);
 
-  // Fetch icons we don't have yet.
+  // Fetch icons we don't have yet (cached pinned icons are already shown on
+  // frame 1, so startup only fetches newly running or uncached apps).
   useEffect(() => {
     if (!ready) return;
-    const size = Math.round(SETTINGS.iconSize * SETTINGS.magnify * (window.devicePixelRatio || 1));
+    const size = iconFetchSize();
     for (const it of [...items.pinned, ...items.running]) {
       const p = it.iconPath;
       if (!p || requested.current.has(p)) continue;
@@ -762,6 +846,26 @@ function App() {
       quiet(helper('icon', { path: p, size }).then(r => setIcons(m => ({ ...m, [p]: r?.icon || null }))));
     }
   }, [ready, items]);
+  // Persist pinned app icons so the next startup paints them immediately.
+  useEffect(() => {
+    if (!items.pinned.length) return;
+    const t = setTimeout(() => {
+      saveCachedIcons(iconFetchSize(), items.pinned.map(it => it.iconPath), icons);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [icons, items.pinned]);
+  // Silently refresh cached pinned icons a few seconds after startup so an
+  // updated app icon never stays stale.
+  useEffect(() => {
+    if (!ready || !Object.keys(initCache.map).length) return;
+    const t = setTimeout(() => {
+      const size = iconFetchSize();
+      for (const p of Object.keys(initCache.map)) {
+        quiet(helper('icon', { path: p, size }).then(r => r?.icon && setIcons(m => (m[p] === r.icon ? m : { ...m, [p]: r.icon }))));
+      }
+    }, 4500);
+    return () => clearTimeout(t);
+  }, [ready]);
 
   // Stop the launch bounce once a window shows up (or after a while).
   useEffect(() => {
@@ -959,7 +1063,7 @@ function App() {
     const r = el.getBoundingClientRect();
     const dock = dockRef.current.getBoundingClientRect();
     setMenu(m =>
-      m?.item.id === item.id ? null : { item, x: r.left + r.width / 2, bottom: window.innerHeight - dock.top + 10 },
+      m?.item.id === item.id ? null : { item, x: r.left + r.width / 2, bottom: window.innerHeight - dock.top + 10 * Z },
     );
   };
   const closeMenu = () => {
@@ -1014,8 +1118,8 @@ function App() {
         const r = el.getBoundingClientRect();
         return x >= r.left - m && x <= r.right + m && y >= r.top - m - up && y <= r.bottom + m;
       };
-      const grow = baseRef.current * (SETTINGS.magnify - 1) + 6;
-      return inside(document.querySelector('.dock'), 8, grow) || inside(document.querySelector('.preview'), 10);
+      const grow = (baseRef.current * (SETTINGS.magnify - 1) + 6) * Z;
+      return inside(document.querySelector('.dock'), 8 * Z, grow) || inside(document.querySelector('.preview'), 10 * Z);
     } catch {
       return null;
     }
@@ -1079,6 +1183,29 @@ function App() {
     }
   }, [game]);
 
+  // the dock's scale: zoom on the page, the window taller to match (see
+  // shared/zoom.js)
+  const fitter = useMemo(() => windowFitter({ tauriWin, edge: 'bottom', axis: 'h', log }), []);
+  const applyZoom = st => {
+    const z = scaleOf(st, 'dockScale');
+    const changed = z !== Z;
+    Z = z;
+    document.documentElement.style.setProperty('--dock-zoom', String(z));
+    fitter.apply(z).then(() => {
+      winPos.current = null;
+      lastSpan.current = '';
+      setVw(window.innerWidth / Z);
+      applyRegion();
+    });
+    if (changed) requested.current.clear(); // sharper icons for the new size
+  };
+  useEffect(() => {
+    applyZoom(getSettings());
+    const again = () => fitter.screenChanged().then(() => applyZoom(getSettings()));
+    helperEvents.addEventListener('monitor', again);
+    return () => helperEvents.removeEventListener('monitor', again);
+  }, []);
+
   // settings changed (in the settings window): redraw and follow them
   const [settingsVer, setSettingsVer] = useState(0);
   useEffect(
@@ -1090,6 +1217,7 @@ function App() {
           if (n.dockAutoHide === false) reveal();
           else if (!hovering.current) scheduleHide(SETTINGS.hideDelay);
         }
+        if (n.dockScale !== b.dockScale) applyZoom(n);
         if (n.dockSize !== b.dockSize || n.dockMagnify !== b.dockMagnify || n.dockMagnifyAmount !== b.dockMagnifyAmount) {
           requested.current.clear(); // sharper icons for the new size
           setTimeout(() => applyRegion(), 60);
@@ -1220,7 +1348,8 @@ function App() {
       }).catch(() => {});
       return;
     }
-    const dpr = window.devicePixelRatio || 1;
+    // (layout px × Z × the screen's scaling = physical px)
+    const dpr = (window.devicePixelRatio || 1) * Z;
     const dl = z.offsetLeft + el.offsetLeft;
     const dt = z.offsetTop + el.offsetTop;
     const wx = winPos.current.x, wy = winPos.current.y;
@@ -1247,7 +1376,8 @@ function App() {
     const z = zoneRef.current;
     const el = dockRef.current;
     if (!z || !el) return Promise.resolve();
-    const dpr = window.devicePixelRatio || 1;
+    // (layout px × Z × the screen's scaling = physical px)
+    const dpr = (window.devicePixelRatio || 1) * Z;
     // Where the dock sits when it's up (offsets ignore the slide animation).
     const dl = z.offsetLeft + el.offsetLeft;
     const dt = z.offsetTop + el.offsetTop;
@@ -1264,7 +1394,7 @@ function App() {
       top -= grow + 40;
     }
     left = Math.max(0, left);
-    right = Math.min(window.innerWidth, right);
+    right = Math.min(window.innerWidth / Z, right);
     top = Math.max(0, top);
     const x = Math.floor(left * dpr);
     const y = Math.floor(top * dpr);
@@ -1273,7 +1403,7 @@ function App() {
         x,
         y,
         w: Math.ceil((right - left) * dpr),
-        h: Math.ceil(window.innerHeight * dpr) - y,
+        h: Math.ceil((window.innerHeight / Z) * dpr) - y,
         r: Math.round((overDockRef.current ? 10 : 16) * dpr),
       }),
     );
@@ -1325,8 +1455,9 @@ function App() {
     // cursor comes onto it, from the bottom edge, which stays put)
     const hgt = base + (overDock ? 24 : 16);
     const bottom = z.offsetTop + el.offsetTop + el.offsetHeight;
-    const at = { x: z.offsetLeft + el.offsetLeft, y: bottom - hgt, w: el.offsetWidth, h: hgt };
-    const away = { ...at, y: at.y + z.offsetHeight + 20 }; // see .shell.hidden .dock-zone
+    // (glass is placed in on-screen px)
+    const at = { x: (z.offsetLeft + el.offsetLeft) * Z, y: (bottom - hgt) * Z, w: el.offsetWidth * Z, h: hgt * Z };
+    const away = { ...at, y: at.y + (z.offsetHeight + 20) * Z }; // see .shell.hidden .dock-zone
     const prev = lastBody.current;
     const coming = shown && !bodyShown.current;
     bodyShown.current = shown;
@@ -1346,9 +1477,9 @@ function App() {
   // gaps, separators) and give the icons what's left, never more than the
   // chosen size and never below 24px. Leaves room at both ends for the
   // magnified icons.
-  const [vw, setVw] = useState(window.innerWidth);
+  const [vw, setVw] = useState(window.innerWidth / Z); // (layout px)
   useEffect(() => {
-    const on = () => setVw(window.innerWidth);
+    const on = () => setVw(window.innerWidth / Z);
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);
@@ -1389,7 +1520,7 @@ function App() {
         const z = zoneRef.current;
         const d = dockRef.current;
         const dockTop = z.offsetTop + d.offsetTop;
-        setPreview({ id: it.id, x: r.left + r.width / 2, bottom: window.innerHeight - dockTop + 18 });
+        setPreview({ id: it.id, x: r.left + r.width / 2, bottom: window.innerHeight - (dockTop - 18) * Z });
       };
       // Already showing one: switch right away; otherwise wait a moment.
       previewTimer.current = setTimeout(show, previewRef.current ? 60 : SETTINGS.previewDelay);

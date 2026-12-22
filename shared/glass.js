@@ -22,6 +22,8 @@ export const EASE = {
 // where an element is laid out in the window, ignoring any transform on it
 // or around it (a piece sliding in with a transform is measured where it
 // ends up)
+// (in on-screen px: offsets are in the element's own px, which CSS zoom
+// scales, so they're multiplied by the zoom it's under; see shared/zoom.js)
 export function rectOf(el) {
   if (!el || !el.isConnected) return null;
   let x = 0;
@@ -30,7 +32,13 @@ export function rectOf(el) {
     x += e.offsetLeft - (e !== el ? e.scrollLeft : 0);
     y += e.offsetTop - (e !== el ? e.scrollTop : 0);
   }
-  return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+  const z = zoomUnder(el);
+  return { x: x * z, y: y * z, w: el.offsetWidth * z, h: el.offsetHeight * z };
+}
+export function zoomUnder(el) {
+  let z = 1;
+  for (let e = el; e && e.nodeType === 1; e = e.parentElement) z *= parseFloat(getComputedStyle(e).zoom) || 1;
+  return z;
 }
 
 export function makeGlass(helper) {

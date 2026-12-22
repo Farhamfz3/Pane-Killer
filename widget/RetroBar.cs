@@ -196,6 +196,27 @@ namespace RetroBar {
           Write(c, 200, "{\"ok\":true}");
           return;
         }
+        // idle screen dimmer (top bar & settings preview)
+        if (text.StartsWith("{\"cmd\":\"dimmer\"")) {
+          try {
+            if (text.Contains("\"preview\":true")) {
+              Dimmer.Preview(Num(text, "amount"), text.Contains("\"blur\":true"), Num(text, "blurAmount"));
+            } else {
+              Dimmer.Configure(
+                text.Contains("\"on\":true"),
+                Num(text, "after"),
+                Num(text, "amount"),
+                text.Contains("\"blur\":true"),
+                Num(text, "blurAmount"),
+                !text.Contains("\"skipFs\":false")
+              );
+            }
+            Write(c, 200, "{\"ok\":true}");
+          } catch (Exception e) {
+            Write(c, 200, "{\"ok\":false,\"error\":" + Json.Q(e.Message) + "}");
+          }
+          return;
+        }
         // and clipboard history (search): reading the list never waits
         if (text.StartsWith("{\"cmd\":\"clip\"")) {
           string res;
@@ -221,6 +242,70 @@ namespace RetroBar {
           Write(c, 200, SearchFocus.Restore());
           return;
         }
+        // Dock / bar hot paths: answered directly in C# so clicks, window
+        // lists, hover regions and icons never queue behind slow PowerShell
+        // commands (like SetAutoHide or Recycle Bin queries).
+        if (text.StartsWith("{\"cmd\":\"dockspan\"")) {
+          Pulse.SetDock(Num(text, "bl"), Num(text, "br"), Num(text, "nl"), Num(text, "nr"), Num(text, "nt"));
+          Write(c, 200, "{\"ok\":true}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"barspan\"")) {
+          Pulse.SetTop(Num(text, "l"), Num(text, "r"));
+          int near = Num(text, "near");
+          if (near > 0) Pulse.SetBarNear(near);
+          Write(c, 200, "{\"ok\":true}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"cursor\"")) {
+          System.Drawing.Point cp = System.Windows.Forms.Cursor.Position;
+          Write(c, 200, "{\"x\":" + cp.X + ",\"y\":" + cp.Y + "}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"wins\"")) {
+          Write(c, 200, Win.WindowsJson());
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"icon\"")) {
+          string ico = Win.IconSta(Str(text, "path"), Num(text, "size"));
+          Write(c, 200, "{\"icon\":" + Json.Q(ico) + "}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"bin\"")) {
+          Write(c, 200, "{\"items\":" + Win.BinCount().ToString(CultureInfo.InvariantCulture) + "}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"activate\"")) {
+          Write(c, 200, Win.ActivateJson(Num64(text, "hwnd")));
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"minimize\"")) {
+          Win.Minimize(Num64(text, "hwnd"));
+          Write(c, 200, "{\"ok\":true}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"closewin\"")) {
+          Win.Close(Num64(text, "hwnd"));
+          Write(c, 200, "{\"ok\":true}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"launch\"")) {
+          string err = Win.Launch(Str(text, "path"));
+          Write(c, 200, "{\"ok\":" + (string.IsNullOrEmpty(err) ? "true" : "false") + ",\"error\":" + Json.Q(err) + "}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"corner\"")) {
+          DesktopCorner.Set(!text.Contains("\"on\":false"), Str(text, "color"));
+          Write(c, 200, "{\"ok\":true}");
+          return;
+        }
+        if (text.StartsWith("{\"cmd\":\"thumbs\"")) {
+          // Only fast-path clearing thumbnails (empty list); non-empty falls through.
+          if (text.Contains("\"items\":[]")) {
+            Write(c, 200, "{\"shown\":" + Thumbs.Set(windowTitle, "").ToString(CultureInfo.InvariantCulture) + "}");
+            return;
+          }
+        }
         Req r = new Req();
         r.Body = text;
         r.Client = c;
@@ -234,6 +319,39 @@ namespace RetroBar {
     static int Num(string json, string key) {
       Match m = Regex.Match(json, "\"" + key + "\":(-?\\d+)");
       return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+    }
+
+    static long Num64(string json, string key) {
+      Match m = Regex.Match(json, "\"" + key + "\":(-?\\d+)");
+      return m.Success ? long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 0L;
+    }
+
+    static string Str(string json, string key) {
+      Match m = Regex.Match(json, "\"" + key + "\":\"((?:[^\"\\\\]|\\\\.)*)\"");
+      if (!m.Success) return "";
+      string raw = m.Groups[1].Value;
+      if (raw.IndexOf('\\') < 0) return raw;
+      StringBuilder sb = new StringBuilder(raw.Length);
+      for (int i = 0; i < raw.Length; i++) {
+        char ch = raw[i];
+        if (ch == '\\' && i + 1 < raw.Length) {
+          char nx = raw[++i];
+          if (nx == '"' || nx == '\\' || nx == '/') sb.Append(nx);
+          else if (nx == 'b') sb.Append('\b');
+          else if (nx == 'f') sb.Append('\f');
+          else if (nx == 'n') sb.Append('\n');
+          else if (nx == 'r') sb.Append('\r');
+          else if (nx == 't') sb.Append('\t');
+          else if (nx == 'u' && i + 4 < raw.Length) {
+            int code;
+            if (int.TryParse(raw.Substring(i + 1, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code)) {
+              sb.Append((char)code);
+              i += 4;
+            }
+          } else sb.Append(nx);
+        } else sb.Append(ch);
+      }
+      return sb.ToString();
     }
 
     public static void Respond(Req r, string json) {
@@ -553,6 +671,8 @@ namespace RetroBar {
     static Dictionary<uint, string> pathCache = new Dictionary<uint, string>();
     static Dictionary<string, string> nameCache = new Dictionary<string, string>();
     static Dictionary<string, string> iconCache = new Dictionary<string, string>();
+    static readonly object nameLock = new object();
+    static readonly object iconLock = new object();
 
     // PathOf is used from two threads now (the PowerShell loop and the
     // Pulse heartbeat), so the cache is locked.
@@ -702,7 +822,9 @@ namespace RetroBar {
 
     public static string NameOf(string path) {
       string n;
-      if (nameCache.TryGetValue(path, out n)) return n;
+      lock (nameLock) {
+        if (nameCache.TryGetValue(path, out n)) return n;
+      }
       n = null;
       try {
         string d = FileVersionInfo.GetVersionInfo(path).FileDescription;
@@ -710,7 +832,10 @@ namespace RetroBar {
       } catch (Exception) { }
       if (string.IsNullOrEmpty(n)) n = Path.GetFileNameWithoutExtension(path);
       if (n == "Windows Explorer") n = "File Explorer";
-      nameCache[path] = n;
+      lock (nameLock) {
+        if (nameCache.Count > 500) nameCache.Clear();
+        nameCache[path] = n;
+      }
       return n;
     }
 
@@ -958,12 +1083,67 @@ namespace RetroBar {
       Front.After(() => Unelevated.Start("explorer.exe", what, null));
     }
 
+    /* Small STA worker pool so Shell icon extraction runs concurrently
+       without blocking PowerShell or running COM shell APIs on MTA threads. */
+    class IconJob {
+      public string Path;
+      public int Size;
+      public string Result;
+      public ManualResetEvent Done;
+    }
+    static readonly object iconPoolLock = new object();
+    static readonly Queue<IconJob> iconQueue = new Queue<IconJob>();
+    static bool iconPoolStarted = false;
+    static void EnsureIconPool() {
+      lock (iconPoolLock) {
+        if (iconPoolStarted) return;
+        iconPoolStarted = true;
+        for (int i = 0; i < 3; i++) {
+          Thread t = new Thread(() => {
+            while (true) {
+              IconJob job;
+              lock (iconPoolLock) {
+                while (iconQueue.Count == 0) Monitor.Wait(iconPoolLock);
+                job = iconQueue.Dequeue();
+              }
+              try { job.Result = Icon(job.Path, job.Size); } catch (Exception) { job.Result = null; }
+              try { job.Done.Set(); } catch (Exception) { }
+            }
+          });
+          t.SetApartmentState(ApartmentState.STA);
+          t.IsBackground = true;
+          t.Start();
+        }
+      }
+    }
+
+    public static string IconSta(string path, int size) {
+      if (string.IsNullOrEmpty(path)) return null;
+      string key = path.ToLowerInvariant() + "|" + size;
+      string cached;
+      lock (iconLock) {
+        if (iconCache.TryGetValue(key, out cached)) return cached;
+      }
+      EnsureIconPool();
+      using (ManualResetEvent done = new ManualResetEvent(false)) {
+        IconJob job = new IconJob { Path = path, Size = size, Done = done };
+        lock (iconPoolLock) {
+          iconQueue.Enqueue(job);
+          Monitor.Pulse(iconPoolLock);
+        }
+        done.WaitOne(8000);
+        return job.Result;
+      }
+    }
+
     /* Large icon for a file / shortcut as a PNG data URL. */
     public static string Icon(string path, int size) {
       if (string.IsNullOrEmpty(path)) return null;
       string key = path.ToLowerInvariant() + "|" + size;
       string cached;
-      if (iconCache.TryGetValue(key, out cached)) return cached;
+      lock (iconLock) {
+        if (iconCache.TryGetValue(key, out cached)) return cached;
+      }
       string result = null;
       try {
         IShellItemImageFactory f;
@@ -987,7 +1167,10 @@ namespace RetroBar {
           }
         } catch (Exception) { }
       }
-      iconCache[key] = result;
+      lock (iconLock) {
+        if (iconCache.Count > 400) iconCache.Clear();
+        iconCache[key] = result;
+      }
       return result;
     }
 
@@ -1169,22 +1352,30 @@ namespace RetroBar {
        gives apps the whole screen by itself. The old setting is restored
        when the dock closes. */
     static int savedTaskbarState = -1;
+    static readonly object taskbarLock = new object();
+    public static void SetAutoHideAsync(bool on) {
+      ThreadPool.QueueUserWorkItem(_ => {
+        try { SetAutoHide(on); } catch (Exception) { }
+      });
+    }
     public static void SetAutoHide(bool on) {
-      AppBarData d = new AppBarData();
-      d.cbSize = Marshal.SizeOf(typeof(AppBarData));
-      d.hWnd = ExplorerTaskbar();
-      if (d.hWnd == IntPtr.Zero) return;
-      int state = (int)SHAppBarMessage(4, ref d).ToUInt32(); // ABM_GETSTATE
-      if (on) {
-        if (savedTaskbarState < 0) savedTaskbarState = state;
-        if ((state & 1) != 0) return;
-        d.lParam = new IntPtr(state | 1);
-      } else {
-        if (savedTaskbarState < 0) return;
-        d.lParam = new IntPtr(savedTaskbarState);
-        savedTaskbarState = -1;
+      lock (taskbarLock) {
+        AppBarData d = new AppBarData();
+        d.cbSize = Marshal.SizeOf(typeof(AppBarData));
+        d.hWnd = ExplorerTaskbar();
+        if (d.hWnd == IntPtr.Zero) return;
+        int state = (int)SHAppBarMessage(4, ref d).ToUInt32(); // ABM_GETSTATE
+        if (on) {
+          if (savedTaskbarState < 0) savedTaskbarState = state;
+          if ((state & 1) != 0) return;
+          d.lParam = new IntPtr(state | 1);
+        } else {
+          if (savedTaskbarState < 0) return;
+          d.lParam = new IntPtr(savedTaskbarState);
+          savedTaskbarState = -1;
+        }
+        SHAppBarMessage(10, ref d); // ABM_SETSTATE
       }
-      SHAppBarMessage(10, ref d); // ABM_SETSTATE
     }
 
     public static int HideTaskbar() {
@@ -3202,6 +3393,7 @@ namespace RetroBar {
       if (h == IntPtr.Zero) return false;
       switch (what) {
         case "show":
+          Native.DisableClose(h);
           Fit(h);
           if (!IsWindowVisible(h)) {
             ShowWindow(h, 5); // SW_SHOW
@@ -3613,15 +3805,30 @@ namespace RetroBar {
     [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 
     static LowLevelProc proc = Callback;
     static IntPtr hook = IntPtr.Zero;
     static bool winDown = false;
     static bool other = false;
     static bool deferred = false; // this press belongs to the admin catcher
+    static bool altF4Blocked = false;
     static uint winVk = 0x5B;
+    public static volatile uint ZebarPid = 0;
     public static volatile int Presses = 0;
     static EventWaitHandle signal;
+
+    // true when the active window belongs to Zebar (any Pane Killer widget)
+    static bool IsZebarForeground() {
+      uint zp = ZebarPid;
+      if (zp == 0) return false;
+      IntPtr fg = GetForegroundWindow();
+      if (fg == IntPtr.Zero) return false;
+      uint pid;
+      GetWindowThreadProcessId(fg, out pid);
+      return pid == zp;
+    }
 
     // the administrator catcher is running
     public static bool ElevatedRunning() {
@@ -3635,6 +3842,10 @@ namespace RetroBar {
     }
 
     public static bool Install() {
+      if (ZebarPid == 0) {
+        int pid = Native.ParentId();
+        if (pid > 0) ZebarPid = (uint)pid;
+      }
       // the admin catcher's way of saying "Windows key pressed"
       if (signal == null) {
         try {
@@ -3672,6 +3883,18 @@ namespace RetroBar {
         bool down = msg == 0x100 || msg == 0x104;
         bool up = msg == 0x101 || msg == 0x105;
         if (!injected) {
+          // Stop Alt+F4 from closing any Pane Killer widget window.
+          if (k.vk == 0x73) { // VK_F4
+            bool alt = (k.flags & 0x20) != 0; // LLKHF_ALTDOWN
+            if (down && alt && IsZebarForeground()) {
+              altF4Blocked = true;
+              return new IntPtr(1);
+            }
+            if (up && altF4Blocked) {
+              altF4Blocked = false;
+              return new IntPtr(1);
+            }
+          }
           if (k.vk == 0x5B || k.vk == 0x5C) {
             if (down) {
               if (!winDown) {
@@ -4430,7 +4653,11 @@ namespace RetroBar {
     // where the top bar's pill is on screen (set by the bar; 0 = not known
     // yet): only the top edge right around it brings the bar down
     public static volatile int TopL, TopR;
+    // how far down from the top of the screen still counts as "near" the
+    // bar (physical px): the bar says (its height grows with its scale)
+    public static volatile int BarNear = 90;
     public static void SetTop(int l, int r) { TopL = l; TopR = r; }
+    public static void SetBarNear(int px) { if (px > 0) BarNear = Math.Max(90, Math.Min(2000, px)); }
     // the widget's own window: its screen is the one watched (each screen
     // has its own top bar; the main screen until the window is known)
     public static IntPtr Widget = IntPtr.Zero;
@@ -4639,7 +4866,7 @@ namespace RetroBar {
                   int tl = TopL, tr = TopR;
                   if (tr > tl && tl >= screen.Left - 50 && tr <= screen.Right + 50) { edgeL = tl; edgeR = tr; }
                   if (p.Y <= screen.Top + 1 && p.X >= edgeL && p.X <= edgeR) zone = "top";
-                  else if (p.Y < screen.Top + 90) zone = "near";
+                  else if (p.Y < screen.Top + BarNear) zone = "near";
                 }
               } else {
                 DesktopCorner.Track(p.X, p.Y, screen, lastGame == 1, now);
@@ -4799,6 +5026,7 @@ namespace RetroBar {
     public static volatile bool Awake = false;
 
     public static void Start(bool stayAwake) {
+      Dimmer.CancelNow();
       UiThread.Invoke(() => {
         foreach (SmokeForm f in forms.ToArray()) f.Kill();
         forms.Clear();
@@ -5120,6 +5348,545 @@ namespace RetroBar {
           if (frame != null) { frame.Stop(); frame.Dispose(); frame = null; }
           Close();
           FreeSurface();
+          Dispose();
+        } catch (Exception) { }
+      }
+    }
+  }
+
+  /* ---------- idle screen dimmer ----------
+     Smoothly dims every monitor with a click-through overlay after X seconds
+     of no mouse/keyboard input, with an optional smooth Gaussian blur of the
+     screen behind it. Fades smoothly back out the instant the user moves the
+     mouse, clicks, scrolls, or presses a key. */
+  public static class Dimmer {
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInputInfo { public uint cbSize; public uint dwTime; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct BmiHeader {
+      public int biSize, biWidth, biHeight;
+      public short biPlanes, biBitCount;
+      public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Bmi { public BmiHeader bmiHeader; public int bmiColors; }
+
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInputInfo plii);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Bmi bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
+    [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr dst, int dx, int dy, int dw, int dh, IntPtr src, int sx, int sy, int sw, int sh, uint rop);
+
+    const uint LWA_ALPHA = 0x2;
+    const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+    const uint SRCCOPY = 0x00CC0020;
+    const int HALFTONE = 4;
+    const double FADE_IN_MS = 1200.0;
+    const double FADE_OUT_MS = 320.0;
+
+    enum Phase { Idle, FadingIn, Dimmed, FadingOut }
+
+    static readonly List<DimForm> forms = new List<DimForm>();
+    static readonly Stopwatch clock = Stopwatch.StartNew();
+    static System.Windows.Forms.Timer watchTimer;
+    static System.Windows.Forms.Timer animTimer;
+
+    static bool enabled = false;
+    static int afterSec = 120;
+    static int cfgAmount = 60;
+    static bool cfgBlur = false;
+    static int cfgBlurAmount = 70;
+    static bool skipFs = true;
+
+    static Phase phase = Phase.Idle;
+    static bool inPreview = false;
+    static bool curBlur = false;
+    static int curAmount = 60;
+    static int curBlurAmount = 70;
+    static bool allWdaOk = false;
+
+    static double progress = 0.0;
+    static double animFrom = 0.0;
+    static double animTo = 0.0;
+    static double animDur = FADE_IN_MS;
+    static long animStartMs = 0;
+
+    static uint startInputTick = 0;
+    static long previewStartMs = 0;
+    static bool previewArmed = false;
+    static uint previewBaseTick = 0;
+    static Point previewBasePos = Point.Empty;
+    static long lastTopmostMs = 0;
+    static long lastRefreshMs = 0;
+
+    public static volatile bool Active = false;
+
+    static uint GetLastInputTick() {
+      LastInputInfo lii = new LastInputInfo();
+      lii.cbSize = (uint)Marshal.SizeOf(typeof(LastInputInfo));
+      return GetLastInputInfo(ref lii) ? lii.dwTime : unchecked((uint)Environment.TickCount);
+    }
+
+    static uint IdleMs() {
+      return unchecked((uint)Environment.TickCount - GetLastInputTick());
+    }
+
+    static int Clamp(int v, int lo, int hi) {
+      return v < lo ? lo : v > hi ? hi : v;
+    }
+
+    public static void Configure(bool on, int after, int amount, bool blur, int blurAmount, bool skipFullscreen) {
+      int aSec = Clamp(after > 0 ? after : 120, 5, 3600);
+      int amt = Clamp(amount > 0 ? amount : 60, 10, 95);
+      int bAmt = Clamp(blurAmount > 0 ? blurAmount : 70, 10, 100);
+      UiThread.Invoke(() => {
+        enabled = on;
+        afterSec = aSec;
+        cfgAmount = amt;
+        cfgBlur = blur;
+        cfgBlurAmount = bAmt;
+        skipFs = skipFullscreen;
+        if (!enabled) {
+          if (phase != Phase.Idle && !inPreview) StartFadeOut();
+          else if (phase == Phase.Idle && watchTimer != null) watchTimer.Stop();
+        } else {
+          EnsureWatchTimer(phase == Phase.Idle ? 250 : 50);
+        }
+      });
+    }
+
+    public static void Preview(int amount, bool blur, int blurAmount) {
+      int amt = Clamp(amount > 0 ? amount : cfgAmount, 10, 95);
+      int bAmt = Clamp(blurAmount > 0 ? blurAmount : cfgBlurAmount, 10, 100);
+      UiThread.Invoke(() => {
+        if (Blackout.Active) return;
+        StartDim(amt, blur, bAmt, true);
+      });
+    }
+
+    public static void CancelNow() {
+      UiThread.Invoke(() => {
+        if (animTimer != null) animTimer.Stop();
+        DestroyForms();
+        phase = Phase.Idle;
+        inPreview = false;
+        progress = 0.0;
+        Active = false;
+        if (watchTimer != null) {
+          if (enabled) watchTimer.Interval = 250;
+          else watchTimer.Stop();
+        }
+      });
+    }
+
+    public static void Stop() {
+      UiThread.Invoke(() => {
+        if (watchTimer != null) { watchTimer.Stop(); watchTimer.Dispose(); watchTimer = null; }
+        if (animTimer != null) { animTimer.Stop(); animTimer.Dispose(); animTimer = null; }
+        DestroyForms();
+        phase = Phase.Idle;
+        inPreview = false;
+        progress = 0.0;
+        Active = false;
+      });
+    }
+
+    static void EnsureWatchTimer(int intervalMs) {
+      if (watchTimer == null) {
+        watchTimer = new System.Windows.Forms.Timer();
+        watchTimer.Tick += (s, e) => OnWatchTick();
+      }
+      if (watchTimer.Interval != intervalMs) watchTimer.Interval = intervalMs;
+      if (!watchTimer.Enabled) watchTimer.Start();
+    }
+
+    static void EnsureAnimTimer() {
+      if (animTimer == null) {
+        animTimer = new System.Windows.Forms.Timer();
+        animTimer.Interval = 15;
+        animTimer.Tick += (s, e) => OnAnimTick();
+      }
+      if (!animTimer.Enabled) animTimer.Start();
+    }
+
+    static void DestroyForms() {
+      foreach (DimForm f in forms.ToArray()) f.Kill();
+      forms.Clear();
+      allWdaOk = false;
+    }
+
+    static void StartDim(int amt, bool blur, int bAmt, bool preview) {
+      DestroyForms();
+      curAmount = amt;
+      curBlur = blur;
+      curBlurAmount = bAmt;
+      inPreview = preview;
+      progress = 0.0;
+      startInputTick = GetLastInputTick();
+      previewStartMs = clock.ElapsedMilliseconds;
+      previewArmed = false;
+      lastTopmostMs = clock.ElapsedMilliseconds;
+      lastRefreshMs = clock.ElapsedMilliseconds;
+
+      double dimFrac = curAmount / 100.0;
+      bool wdaEvery = true;
+      foreach (System.Windows.Forms.Screen sc in System.Windows.Forms.Screen.AllScreens) {
+        try {
+          DimForm df = new DimForm(sc.Bounds, curBlur);
+          if (curBlur) df.CaptureAndBlur(dimFrac, curBlurAmount);
+          forms.Add(df);
+          df.Show();
+          df.SetAlpha(0);
+          if (curBlur) {
+            if (!df.ExcludeFromCapture()) wdaEvery = false;
+          }
+        } catch (Exception ex) {
+          Pulse.Say("LOG:dimmer form failed: " + ex.Message);
+        }
+      }
+      allWdaOk = curBlur && wdaEvery && forms.Count > 0;
+      if (forms.Count == 0) {
+        phase = Phase.Idle;
+        inPreview = false;
+        Active = false;
+        return;
+      }
+
+      Active = true;
+      phase = Phase.FadingIn;
+      animFrom = 0.0;
+      animTo = 1.0;
+      animDur = FADE_IN_MS;
+      animStartMs = clock.ElapsedMilliseconds;
+      EnsureWatchTimer(50);
+      EnsureAnimTimer();
+    }
+
+    static void StartFadeOut() {
+      if (phase == Phase.Idle || phase == Phase.FadingOut) return;
+      phase = Phase.FadingOut;
+      animFrom = progress;
+      animTo = 0.0;
+      animDur = Math.Max(80.0, FADE_OUT_MS * Math.Max(0.15, progress));
+      animStartMs = clock.ElapsedMilliseconds;
+      EnsureAnimTimer();
+    }
+
+    static void OnWatchTick() {
+      try {
+        if (Blackout.Active) {
+          if (phase != Phase.Idle) CancelNow();
+          return;
+        }
+        if (phase == Phase.Idle) {
+          if (!enabled) {
+            if (watchTimer != null) watchTimer.Stop();
+            return;
+          }
+          if (IdleMs() >= (uint)afterSec * 1000u) {
+            if (skipFs) {
+              bool busy = false;
+              try { busy = Game.Check() || Native.FullscreenInFront(); } catch (Exception) { }
+              if (busy) return;
+            }
+            StartDim(cfgAmount, cfgBlur, cfgBlurAmount, false);
+          }
+          return;
+        }
+        if (phase == Phase.FadingIn || phase == Phase.Dimmed) {
+          if (ShouldWake()) {
+            StartFadeOut();
+            return;
+          }
+          long now = clock.ElapsedMilliseconds;
+          if (now - lastTopmostMs >= 1000) {
+            lastTopmostMs = now;
+            foreach (DimForm f in forms.ToArray()) {
+              try { if (!f.IsDisposed) SetWindowPos(f.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); } catch (Exception) { }
+            }
+          }
+          if (phase == Phase.Dimmed && curBlur && allWdaOk && now - lastRefreshMs >= 700) {
+            lastRefreshMs = now;
+            double dimFrac = curAmount / 100.0;
+            foreach (DimForm f in forms.ToArray()) {
+              try { if (!f.IsDisposed) f.CaptureAndBlur(dimFrac, curBlurAmount); } catch (Exception) { }
+            }
+          }
+        }
+      } catch (Exception) { }
+    }
+
+    static bool ShouldWake() {
+      if (!inPreview) return GetLastInputTick() != startInputTick;
+      if (clock.ElapsedMilliseconds - previewStartMs < 450) return false;
+      if (!previewArmed) {
+        previewBaseTick = GetLastInputTick();
+        previewBasePos = System.Windows.Forms.Cursor.Position;
+        previewArmed = true;
+        return false;
+      }
+      uint tick = GetLastInputTick();
+      if (tick == previewBaseTick) return false;
+      Point pos = System.Windows.Forms.Cursor.Position;
+      int dx = Math.Abs(pos.X - previewBasePos.X);
+      int dy = Math.Abs(pos.Y - previewBasePos.Y);
+      if ((dx == 0 && dy == 0) || dx >= 6 || dy >= 6) return true;
+      // tiny 1-5 px optical sensor drift: keep preview steady
+      previewBaseTick = tick;
+      return false;
+    }
+
+    static void OnAnimTick() {
+      try {
+        if ((phase == Phase.FadingIn) && ShouldWake()) {
+          StartFadeOut();
+        }
+        double elapsed = clock.ElapsedMilliseconds - animStartMs;
+        double k = animDur <= 0 ? 1.0 : Math.Min(1.0, Math.Max(0.0, elapsed / animDur));
+        double e = 1.0 - Math.Pow(1.0 - k, 3.0);
+        progress = animFrom + (animTo - animFrom) * e;
+        ApplyAlpha();
+
+        if (k >= 1.0) {
+          if (animTimer != null) animTimer.Stop();
+          if (phase == Phase.FadingIn) {
+            progress = 1.0;
+            ApplyAlpha();
+            phase = Phase.Dimmed;
+            lastRefreshMs = clock.ElapsedMilliseconds;
+          } else if (phase == Phase.FadingOut) {
+            DestroyForms();
+            phase = Phase.Idle;
+            inPreview = false;
+            progress = 0.0;
+            Active = false;
+            if (watchTimer != null) {
+              if (enabled) watchTimer.Interval = 250;
+              else watchTimer.Stop();
+            }
+          }
+        }
+      } catch (Exception) { }
+    }
+
+    static void ApplyAlpha() {
+      double target = curBlur ? progress : progress * (curAmount / 100.0);
+      byte a = (byte)Clamp((int)Math.Round(target * 255.0), 0, 255);
+      foreach (DimForm f in forms.ToArray()) {
+        try { if (!f.IsDisposed) f.SetAlpha(a); } catch (Exception) { }
+      }
+    }
+
+    // 3-pass separable sliding-window box blur (converges to Gaussian blur)
+    static void BlurPixels(int[] src, int[] tmp, int w, int h, int r, double keep) {
+      if (r > 0 && w > 2 && h > 2) {
+        int rad = Math.Min(r, Math.Max(1, Math.Min(w, h) / 2 - 1));
+        for (int pass = 0; pass < 3; pass++) {
+          BoxBlurH(src, tmp, w, h, rad);
+          BoxBlurV(tmp, src, w, h, rad);
+        }
+      }
+      int mul = Clamp((int)Math.Round(keep * 256.0), 0, 256);
+      if (mul < 256) {
+        for (int i = 0; i < src.Length; i++) {
+          int px = src[i];
+          int rr = (((px >> 16) & 0xFF) * mul) >> 8;
+          int gg = (((px >> 8) & 0xFF) * mul) >> 8;
+          int bb = ((px & 0xFF) * mul) >> 8;
+          src[i] = unchecked((int)0xFF000000) | (rr << 16) | (gg << 8) | bb;
+        }
+      }
+    }
+
+    static void BoxBlurH(int[] src, int[] dst, int w, int h, int r) {
+      int span = r + r + 1;
+      for (int y = 0; y < h; y++) {
+        int row = y * w;
+        int first = src[row];
+        int last = src[row + w - 1];
+        int sr = ((first >> 16) & 0xFF) * (r + 1);
+        int sg = ((first >> 8) & 0xFF) * (r + 1);
+        int sb = (first & 0xFF) * (r + 1);
+        for (int j = 1; j <= r; j++) {
+          int p = src[row + (j < w ? j : w - 1)];
+          sr += (p >> 16) & 0xFF;
+          sg += (p >> 8) & 0xFF;
+          sb += p & 0xFF;
+        }
+        for (int x = 0; x < w; x++) {
+          dst[row + x] = unchecked((int)0xFF000000) | ((sr / span) << 16) | ((sg / span) << 8) | (sb / span);
+          int addIdx = x + r + 1;
+          int subIdx = x - r;
+          int pAdd = addIdx < w ? src[row + addIdx] : last;
+          int pSub = subIdx >= 0 ? src[row + subIdx] : first;
+          sr += ((pAdd >> 16) & 0xFF) - ((pSub >> 16) & 0xFF);
+          sg += ((pAdd >> 8) & 0xFF) - ((pSub >> 8) & 0xFF);
+          sb += (pAdd & 0xFF) - (pSub & 0xFF);
+        }
+      }
+    }
+
+    static void BoxBlurV(int[] src, int[] dst, int w, int h, int r) {
+      int span = r + r + 1;
+      for (int x = 0; x < w; x++) {
+        int first = src[x];
+        int last = src[(h - 1) * w + x];
+        int sr = ((first >> 16) & 0xFF) * (r + 1);
+        int sg = ((first >> 8) & 0xFF) * (r + 1);
+        int sb = (first & 0xFF) * (r + 1);
+        for (int j = 1; j <= r; j++) {
+          int p = src[(j < h ? j : h - 1) * w + x];
+          sr += (p >> 16) & 0xFF;
+          sg += (p >> 8) & 0xFF;
+          sb += p & 0xFF;
+        }
+        for (int y = 0; y < h; y++) {
+          dst[y * w + x] = unchecked((int)0xFF000000) | ((sr / span) << 16) | ((sg / span) << 8) | (sb / span);
+          int addIdx = y + r + 1;
+          int subIdx = y - r;
+          int pAdd = addIdx < h ? src[addIdx * w + x] : last;
+          int pSub = subIdx >= 0 ? src[subIdx * w + x] : first;
+          sr += ((pAdd >> 16) & 0xFF) - ((pSub >> 16) & 0xFF);
+          sg += ((pAdd >> 8) & 0xFF) - ((pSub >> 8) & 0xFF);
+          sb += (pAdd & 0xFF) - (pSub & 0xFF);
+        }
+      }
+    }
+
+    class DimForm : System.Windows.Forms.Form {
+      readonly Rectangle mon;
+      readonly bool useBlur;
+      Bitmap bmp;
+      int[] pxA;
+      int[] pxB;
+      int lastAlpha = -1;
+
+      public DimForm(Rectangle bounds, bool blur) {
+        mon = bounds;
+        useBlur = blur;
+        FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+        Bounds = bounds;
+        BackColor = Color.Black;
+        DoubleBuffered = true;
+      }
+
+      protected override bool ShowWithoutActivation { get { return true; } }
+
+      protected override System.Windows.Forms.CreateParams CreateParams {
+        get {
+          System.Windows.Forms.CreateParams cp = base.CreateParams;
+          // tool window, never activates, click-through, layered, topmost
+          cp.ExStyle |= 0x80 | 0x08000000 | 0x20 | 0x80000 | 0x8;
+          return cp;
+        }
+      }
+
+      protected override void OnHandleCreated(EventArgs e) {
+        base.OnHandleCreated(e);
+        SetLayeredWindowAttributes(Handle, 0, 0, LWA_ALPHA);
+        lastAlpha = 0;
+      }
+
+      protected override void WndProc(ref System.Windows.Forms.Message m) {
+        if (m.Msg == 0x84) { // WM_NCHITTEST
+          m.Result = new IntPtr(-1); // HTTRANSPARENT
+          return;
+        }
+        base.WndProc(ref m);
+      }
+
+      public bool ExcludeFromCapture() {
+        try { return SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE); } catch (Exception) { return false; }
+      }
+
+      public void SetAlpha(byte a) {
+        if (a == lastAlpha || IsDisposed) return;
+        lastAlpha = a;
+        SetLayeredWindowAttributes(Handle, 0, a, LWA_ALPHA);
+      }
+
+      public void CaptureAndBlur(double dimFrac, int blurPct) {
+        int div = blurPct <= 30 ? 2 : 4;
+        int bw = Math.Max(16, mon.Width / div);
+        int bh = Math.Max(16, mon.Height / div);
+        int rad = blurPct <= 30
+          ? Math.Max(1, (int)Math.Round(1.0 + ((blurPct - 10.0) / 20.0) * 4.0))
+          : Math.Max(3, (int)Math.Round(3.0 + ((blurPct - 30.0) / 70.0) * 14.0));
+
+        IntPtr screenDC = IntPtr.Zero, memDC = IntPtr.Zero, dib = IntPtr.Zero, oldBmp = IntPtr.Zero, bits = IntPtr.Zero;
+        try {
+          screenDC = GetDC(IntPtr.Zero);
+          memDC = CreateCompatibleDC(screenDC);
+          Bmi bi = new Bmi();
+          bi.bmiHeader.biSize = 40;
+          bi.bmiHeader.biWidth = bw;
+          bi.bmiHeader.biHeight = -bh;
+          bi.bmiHeader.biPlanes = 1;
+          bi.bmiHeader.biBitCount = 32;
+          dib = CreateDIBSection(memDC, ref bi, 0, out bits, IntPtr.Zero, 0);
+          if (dib == IntPtr.Zero || bits == IntPtr.Zero) return;
+          oldBmp = SelectObject(memDC, dib);
+          SetStretchBltMode(memDC, HALFTONE);
+          StretchBlt(memDC, 0, 0, bw, bh, screenDC, mon.X, mon.Y, mon.Width, mon.Height, SRCCOPY);
+
+          int count = bw * bh;
+          if (pxA == null || pxA.Length != count) { pxA = new int[count]; pxB = new int[count]; }
+          Marshal.Copy(bits, pxA, 0, count);
+        } finally {
+          if (memDC != IntPtr.Zero && oldBmp != IntPtr.Zero) SelectObject(memDC, oldBmp);
+          if (dib != IntPtr.Zero) DeleteObject(dib);
+          if (memDC != IntPtr.Zero) DeleteDC(memDC);
+          if (screenDC != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDC);
+        }
+
+        BlurPixels(pxA, pxB, bw, bh, rad, 1.0 - dimFrac);
+
+        Bitmap next = new Bitmap(bw, bh, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        System.Drawing.Imaging.BitmapData bd = next.LockBits(
+          new Rectangle(0, 0, bw, bh),
+          System.Drawing.Imaging.ImageLockMode.WriteOnly,
+          System.Drawing.Imaging.PixelFormat.Format32bppRgb
+        );
+        try {
+          Marshal.Copy(pxA, 0, bd.Scan0, bw * bh);
+        } finally {
+          next.UnlockBits(bd);
+        }
+        Bitmap prev = bmp;
+        bmp = next;
+        if (prev != null) prev.Dispose();
+        if (IsHandleCreated) Invalidate();
+      }
+
+      protected override void OnPaint(System.Windows.Forms.PaintEventArgs e) {
+        if (useBlur && bmp != null) {
+          e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+          e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+          using (System.Drawing.Imaging.ImageAttributes ia = new System.Drawing.Imaging.ImageAttributes()) {
+            ia.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
+            e.Graphics.DrawImage(bmp, ClientRectangle, 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, ia);
+          }
+          return;
+        }
+        base.OnPaint(e);
+      }
+
+      public void Kill() {
+        try {
+          if (bmp != null) { bmp.Dispose(); bmp = null; }
+          pxA = null;
+          pxB = null;
+          Close();
           Dispose();
         } catch (Exception) { }
       }
@@ -6623,128 +7390,182 @@ namespace RetroBar {
   /* ---------- Windows' own notification pop-ups (the notify helper) ----------
      Pane Killer shows every notification itself (it reads Windows'
      notification database), so Windows' own banners would show each one
-     twice. While Pane Killer runs, every app's "Show notification banners"
-     is turned off: HKCU\\...\\Notifications\\Settings\\<app>\\ShowBanner = 0 (the
-     same value the Settings app writes). The notifications still go to the
-     notification centre, and so to the database Pane Killer reads. What each
-     app had before is written to RetroBar\\banners-backup.txt first, and put
-     back exactly when Pane Killer quits or the setting is turned off (also
-     after a crash: the backup is kept until it's restored). Apps that ring
-     (incoming calls, alarms) keep their banners: their buttons only work
-     there. New apps are caught every few seconds. */
+     twice. Rather than editing every app's registry keys, Pane Killer asks
+     Windows' own WpnUserService (CLSID_QuietHoursSettings / IQuietHoursSettings)
+     to switch to Microsoft.QuietHoursProfile.AlarmsOnly while running.
+     - Notifications still go straight into Notification Center (wpndatabase.db),
+       so Pane Killer receives every single one.
+     - Alarms still ring and show their snooze banner natively.
+     - Zero per-app registry mutations, zero polling, works without admin.
+     - The previous profile is saved in RetroBar\dnd-backup.txt and restored
+       when Pane Killer quits or the setting is turned off (unless the user
+       manually changed Do Not Disturb in the meantime).
+     - On first run, any legacy RetroBar\banners-backup.txt from earlier
+       versions is automatically restored and deleted. */
   public static class Banners {
-    const string Root = "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
+    [ComImport, Guid("F53321FA-34F8-4B7F-B9A3-361877CB94CF")]
+    class QuietHoursSettingsCom { }
+
+    [ComImport, Guid("6BFF4732-81EC-4FFB-AE67-B6C1BC29631F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IQuietHoursSettings {
+      [PreserveSig] int get_UserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] out string profileId);
+      [PreserveSig] int put_UserSelectedProfile([MarshalAs(UnmanagedType.LPWStr)] string profileId);
+    }
+
+    const string LegacyRoot = "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
+    const string ProfileAlarmsOnly = "Microsoft.QuietHoursProfile.AlarmsOnly";
+    const string ProfileUnrestricted = "Microsoft.QuietHoursProfile.Unrestricted";
     static readonly object gate = new object();
     static bool on = false;
-    static System.Threading.Timer timer;
-    static Dictionary<string, string> backup = null; // app key -> "none" or its old ShowBanner
-    static int muted = 0;
-    static readonly HashSet<string> leftAlone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-    static string BackupFile() {
-      return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RetroBar\\banners-backup.txt");
+    static string DataPath(string name) {
+      return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RetroBar\\" + name);
     }
-    static void LoadBackup() {
-      if (backup != null) return;
-      backup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-      try {
-        if (File.Exists(BackupFile()))
-          foreach (string line in File.ReadAllLines(BackupFile())) {
-            int tab = line.LastIndexOf('\t');
-            if (tab > 0) backup[line.Substring(0, tab)] = line.Substring(tab + 1).Trim();
-          }
-      } catch (Exception) { }
-    }
-    static void SaveBackup() {
-      try {
-        Directory.CreateDirectory(Path.GetDirectoryName(BackupFile()));
-        List<string> lines = new List<string>();
-        foreach (KeyValuePair<string, string> kv in backup) lines.Add(kv.Key + "\t" + kv.Value);
-        if (lines.Count == 0) { if (File.Exists(BackupFile())) File.Delete(BackupFile()); }
-        else File.WriteAllLines(BackupFile(), lines.ToArray());
-      } catch (Exception) { }
-    }
-    // apps whose banners have buttons that matter (answer a call, snooze an alarm)
-    static bool Keep(string app) { return Regex.IsMatch(app, "calling|alarm|incomingcall|voip", RegexOptions.IgnoreCase); }
 
-    // one app's banners off (written down first); true if it was changed now
-    static bool MuteOne(Microsoft.Win32.RegistryKey root, string app, bool create) {
-      if (Keep(app) || leftAlone.Contains(app)) return false;
-      using (Microsoft.Win32.RegistryKey k = create ? root.CreateSubKey(app) : root.OpenSubKey(app, true)) {
-        if (k == null) return false;
-        object v = k.GetValue("ShowBanner");
-        int cur = -1;
-        if (v is int) cur = (int)v;
-        if (cur == 0) return false; // already off (by Pane Killer, or by the person)
-        if (backup.ContainsKey(app)) {
-          // Pane Killer turned it off earlier and it's on again: the person
-          // turned that app's banners back on in Windows' settings. Theirs
-          // to keep (until Pane Killer starts again).
-          backup.Remove(app);
-          SaveBackup();
-          leftAlone.Add(app);
-          Pulse.Say("LOG:Windows notification banners: left on for " + app + " (turned back on in Windows' settings)");
-          return false;
-        }
-        if (!backup.ContainsKey(app)) {
-          backup[app] = v == null ? "none" : cur.ToString(CultureInfo.InvariantCulture);
-          SaveBackup(); // (before changing anything)
-        }
-        k.SetValue("ShowBanner", 0, Microsoft.Win32.RegistryValueKind.DWord);
-        return true;
-      }
-    }
-    static void MuteAll() {
-      using (Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Root)) {
-        if (root == null) return;
-        int n = 0;
-        foreach (string app in root.GetSubKeyNames()) {
-          try { if (MuteOne(root, app, false)) n++; } catch (Exception) { }
-        }
-        if (n > 0) Pulse.Say("LOG:Windows notification banners turned off for " + n + " app" + (n == 1 ? "" : "s"));
-        muted = backup.Count;
-      }
-    }
-    static void RestoreAll() {
-      LoadBackup();
-      if (backup.Count == 0) return;
+    // One-time cleanup of the old per-app ShowBanner=0 method: restores every
+    // app recorded in banners-backup.txt and removes that file.
+    static void MigrateLegacyBackup() {
+      string file = DataPath("banners-backup.txt");
+      if (!File.Exists(file)) return;
       int n = 0;
-      using (Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Root, true)) {
-        foreach (KeyValuePair<string, string> kv in new List<KeyValuePair<string, string>>(backup)) {
-          try {
-            using (Microsoft.Win32.RegistryKey k = root == null ? null : root.OpenSubKey(kv.Key, true)) {
-              if (k != null) {
-                object v = k.GetValue("ShowBanner");
-                // (only if it's still how Pane Killer left it: not if the person changed it since)
-                if (v is int && (int)v == 0) {
-                  if (kv.Value == "none") k.DeleteValue("ShowBanner", false);
-                  else k.SetValue("ShowBanner", int.Parse(kv.Value, CultureInfo.InvariantCulture), Microsoft.Win32.RegistryValueKind.DWord);
-                  n++;
+      try {
+        string[] lines = File.ReadAllLines(file);
+        using (Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(LegacyRoot, true)) {
+          if (root != null) {
+            foreach (string line in lines) {
+              int tab = line.LastIndexOf('\t');
+              if (tab <= 0) continue;
+              string app = line.Substring(0, tab);
+              string old = line.Substring(tab + 1).Trim();
+              try {
+                using (Microsoft.Win32.RegistryKey k = root.OpenSubKey(app, true)) {
+                  if (k == null) continue;
+                  object v = k.GetValue("ShowBanner");
+                  if (v is int && (int)v == 0) {
+                    int numVal;
+                    if (old == "none") k.DeleteValue("ShowBanner", false);
+                    else if (int.TryParse(old, NumberStyles.Integer, CultureInfo.InvariantCulture, out numVal))
+                      k.SetValue("ShowBanner", numVal, Microsoft.Win32.RegistryValueKind.DWord);
+                    n++;
+                  }
                 }
-              }
+              } catch (Exception) { }
             }
-            backup.Remove(kv.Key);
-          } catch (Exception) { }
+          }
         }
+        try { File.Delete(file); } catch (Exception) { }
+        Pulse.Say("LOG:cleaned up legacy per-app banner overrides (" + n + " app" + (n == 1 ? "" : "s") + " restored)");
+      } catch (Exception e) {
+        Pulse.Say("LOG:legacy banner cleanup error: " + e.Message);
       }
-      SaveBackup();
-      muted = 0;
-      Pulse.Say("LOG:Windows notification banners put back for " + n + " app" + (n == 1 ? "" : "s"));
+    }
+
+    static string GetProfile(out string err) {
+      err = null;
+      object obj = null;
+      try {
+        obj = new QuietHoursSettingsCom();
+        IQuietHoursSettings qh = (IQuietHoursSettings)obj;
+        string p;
+        int hr = qh.get_UserSelectedProfile(out p);
+        if (hr != 0) { err = "get_UserSelectedProfile 0x" + hr.ToString("X8"); return null; }
+        return string.IsNullOrEmpty(p) ? ProfileUnrestricted : p;
+      } catch (Exception e) {
+        err = e.Message;
+        return null;
+      } finally {
+        if (obj != null) try { Marshal.ReleaseComObject(obj); } catch (Exception) { }
+      }
+    }
+
+    static bool SetProfile(string profile, out string err) {
+      err = null;
+      object obj = null;
+      try {
+        obj = new QuietHoursSettingsCom();
+        IQuietHoursSettings qh = (IQuietHoursSettings)obj;
+        int hr = qh.put_UserSelectedProfile(profile);
+        if (hr != 0) { err = "put_UserSelectedProfile 0x" + hr.ToString("X8"); return false; }
+        return true;
+      } catch (Exception e) {
+        err = e.Message;
+        return false;
+      } finally {
+        if (obj != null) try { Marshal.ReleaseComObject(obj); } catch (Exception) { }
+      }
+    }
+
+    static string ReadSavedProfile() {
+      try {
+        string f = DataPath("dnd-backup.txt");
+        if (!File.Exists(f)) return null;
+        string v = File.ReadAllText(f).Trim();
+        return v.Length > 0 ? v : null;
+      } catch (Exception) { return null; }
+    }
+
+    static void SaveProfile(string profile) {
+      try {
+        string f = DataPath("dnd-backup.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(f));
+        File.WriteAllText(f, profile);
+      } catch (Exception) { }
+    }
+
+    static void DeleteSavedProfile() {
+      try {
+        string f = DataPath("dnd-backup.txt");
+        if (File.Exists(f)) File.Delete(f);
+      } catch (Exception) { }
     }
 
     /* Pane Killer showing notifications instead of Windows (or not). */
     public static string Set(bool want) {
       lock (gate) {
-        LoadBackup();
+        MigrateLegacyBackup();
         on = want;
+        string err = null;
         if (want) {
-          try { MuteAll(); } catch (Exception e) { Pulse.Say("LOG:couldn't turn off Windows notification banners: " + e.Message); }
-          if (timer == null) timer = new System.Threading.Timer(_ => { lock (gate) { if (on) { try { MuteAll(); } catch (Exception) { } } } }, null, 4000, 4000);
+          string cur = GetProfile(out err);
+          if (err == null) {
+            string saved = ReadSavedProfile();
+            if (saved == null && !string.Equals(cur, ProfileAlarmsOnly, StringComparison.OrdinalIgnoreCase)) {
+              SaveProfile(cur);
+            }
+            if (!string.Equals(cur, ProfileAlarmsOnly, StringComparison.OrdinalIgnoreCase)) {
+              if (SetProfile(ProfileAlarmsOnly, out err)) {
+                Pulse.Say("LOG:Windows Do Not Disturb set to AlarmsOnly (was " + cur + ")");
+              } else {
+                DeleteSavedProfile();
+                Pulse.Say("LOG:couldn't enable Windows AlarmsOnly DND: " + err);
+              }
+            }
+          } else {
+            Pulse.Say("LOG:couldn't read Windows Do Not Disturb profile: " + err);
+          }
         } else {
-          if (timer != null) { timer.Dispose(); timer = null; }
-          try { RestoreAll(); } catch (Exception e) { Pulse.Say("LOG:couldn't put Windows notification banners back: " + e.Message); }
+          string saved = ReadSavedProfile();
+          if (saved != null) {
+            string cur = GetProfile(out err);
+            if (err == null) {
+              if (string.Equals(cur, ProfileAlarmsOnly, StringComparison.OrdinalIgnoreCase)) {
+                if (SetProfile(saved, out err)) {
+                  Pulse.Say("LOG:Windows Do Not Disturb restored to " + saved);
+                } else {
+                  Pulse.Say("LOG:couldn't restore Windows Do Not Disturb: " + err);
+                }
+              } else {
+                Pulse.Say("LOG:Windows Do Not Disturb left as " + cur + " (changed outside Pane Killer)");
+              }
+            } else {
+              Pulse.Say("LOG:couldn't read Windows Do Not Disturb on restore: " + err);
+            }
+            DeleteSavedProfile();
+          }
         }
-        return "{\"on\":" + (on ? "true" : "false") + ",\"apps\":" + muted + "}";
+        return "{\"on\":" + (on && err == null ? "true" : "false") +
+          ",\"mode\":\"quiethours\"" +
+          (err != null ? ",\"error\":" + Json.Q(err) : "") + "}";
       }
     }
 
@@ -6760,14 +7581,8 @@ namespace RetroBar {
       } catch (Exception) { }
     }
 
-    /* Before a test notification from `app`: its banners off too, if on. */
-    public static void Prepare(string app) {
-      lock (gate) {
-        if (!on) return;
-        LoadBackup();
-        try { using (Microsoft.Win32.RegistryKey root = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Root)) if (root != null) MuteOne(root, app, true); } catch (Exception) { }
-      }
-    }
+    // Kept for backward compatibility; no per-app prep needed with QuietHours.
+    public static void Prepare(string app) { }
   }
 
   /* ---------- "show desktop" corner (the dock's helper) ----------
@@ -8092,6 +8907,18 @@ namespace RetroBar {
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetSystemMenu(IntPtr h, bool revert);
+    [DllImport("user32.dll")] static extern int EnableMenuItem(IntPtr menu, uint id, uint flags);
+
+    // Gray out SC_CLOSE in a widget window's system menu as a backup to
+    // KeyHook so Alt+F4 / Close can't kill a Pane Killer widget.
+    public static void DisableClose(IntPtr h) {
+      if (h == IntPtr.Zero) return;
+      try {
+        IntPtr m = GetSystemMenu(h, false);
+        if (m != IntPtr.Zero) EnableMenuItem(m, 0xF060, 0x0001); // SC_CLOSE, MF_BYCOMMAND | MF_GRAYED
+      } catch (Exception) { }
+    }
 
     // Keeps a widget window out of Alt+Tab (and Win+Tab): a "tool window".
     // Returns true if it had to change anything.
@@ -8261,7 +9088,7 @@ namespace RetroBar {
     static readonly uint selfPid = (uint)Process.GetCurrentProcess().Id;
     public static string FixCovered(IntPtr h) {
       if (h == IntPtr.Zero || !IsWindowVisible(h)) return null;
-      if (Blackout.Active) return null;
+      if (Blackout.Active || Dimmer.Active) return null;
       if ((GetWindowLongPtr(h, -20).ToInt64() & 0x8) == 0) return null; // EnsureTopmost's job
       Rect me;
       if (!GetWindowRect(h, out me)) return null;

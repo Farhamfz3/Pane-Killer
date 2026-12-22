@@ -832,6 +832,268 @@ function ShowDesktop({ t }) {
   );
 }
 
+// Screen dimmer: after staying idle, a smooth dark veil and optional
+// Gaussian blur glide over the desktop; moving the mouse clears them at once.
+function DimmerScene({ t }) {
+  const dim = seg(t, 1500, 2900, E.out) - seg(t, 5600, 6050, E.out);
+  const idleTag = seg(t, 700, 1050, E.out) - seg(t, 1900, 2300, E.in);
+  const p = path(t, [
+    [0, [225, 138]],
+    [5450, [225, 138]],
+    [6250, [145, 96]],
+    [7600, [225, 138]],
+    [8400, [225, 138]],
+  ]);
+  return (
+    <Stage>
+      <AppWindow x={54} y={38} w={292} h={154} title="Spotify" />
+      <Pill parts={pillParts({ song: SONG })} />
+      <Dock running={['chrome', 'spotify']} />
+      {dim > 0.005 && (
+        <div
+          className="m-dim-veil"
+          style={{
+            background: `rgb(0 0 0 / ${(dim * 0.62).toFixed(3)})`,
+            backdropFilter: `blur(${(dim * 6.5).toFixed(2)}px)`,
+          }}
+        >
+          <span className="m-dim-moon" style={{ opacity: clamp((dim - 0.35) * 1.6) }}>
+            ☾ Dimmed &amp; blurred
+          </span>
+        </div>
+      )}
+      {idleTag > 0.01 && (
+        <span className="m-badge" style={{ opacity: idleTag }}>
+          IDLE · 2:00
+        </span>
+      )}
+      <Cursor x={p[0]} y={p[1]} />
+    </Stage>
+  );
+}
+
+// Scheduled power timer: open the power menu, click Schedule power, pick
+// Sleep in 1 hr, and start the countdown.
+function PowerTimerScene({ t }) {
+  const bar = seg(t, 500, 820, E.out) - seg(t, 7600, 7950, E.in);
+  const menu = seg(t, 1450, 1720, E.out) - seg(t, 6100, 6350, E.in);
+  const sub = seg(t, 2550, 2850, E.out) - seg(t, 6100, 6350, E.in);
+  const pillCard = seg(t, 6400, 6750, E.out) - seg(t, 7900, 8200, E.in);
+  const pickedAct = t > 3650;
+  const pickedTime = t > 4650;
+  const started = t > 5800;
+
+  const p = path(t, [
+    [0, [210, 145]],
+    [500, [130, 1]],
+    [1250, [LEFT_X.power, 9]],
+    [1600, [LEFT_X.power, 9]],
+    [2350, [58, 92]],
+    [2700, [58, 92]],
+    [3450, [188, 56]],
+    [3800, [188, 56]],
+    [4450, [200, 82]],
+    [4800, [200, 82]],
+    [5600, [202, 108]],
+    [6000, [202, 108]],
+    [7200, [260, 160]],
+    [8600, [210, 145]],
+  ]);
+  const click =
+    during(t, 1320, 1480) ||
+    during(t, 2420, 2580) ||
+    during(t, 3550, 3700) ||
+    during(t, 4550, 4700) ||
+    during(t, 5700, 5860);
+
+  return (
+    <Stage>
+      <AppWindow x={76} y={48} w={264} h={150} title="Notes" kind="doc" />
+      <Pill
+        parts={pillParts({ song: SONG })}
+        show={1 - bar}
+        grow={pillCard}
+        cardW={206}
+        cardH={50}
+        card={
+          <div className="m-timercard">
+            <span className="m-bell">{Ico.power}</span>
+            <div className="m-songcard-text">
+              <span className="m-kicker">Power timer</span>
+              <b>Sleep in 1 hr</b>
+              <span className="m-dim">Warning 1 min before</span>
+            </div>
+            <span className="m-pillbtn">Cancel</span>
+          </div>
+        }
+      />
+      <Bar y={HIDDEN * (1 - bar)} app="Notes" song={null} hi={menu > 0.1 ? 'power' : null} />
+      <Menu x={6} y={22} w={106} show={menu}>
+        <div className="m-pm-row">Sleep</div>
+        <div className="m-pm-row">Hibernate</div>
+        <div className="m-pm-row">Shut down</div>
+        <div className="m-pm-row">Restart</div>
+        <div className="m-pm-sep" />
+        <div className={'m-pm-row' + (t > 2150 && t < 6100 ? ' hi' : '')}>
+          <span>Schedule power</span>
+          <span className="m-dim">›</span>
+        </div>
+      </Menu>
+      <Menu x={116} y={28} w={132} show={sub}>
+        <div className="m-menu-title">Schedule power</div>
+        <div className="m-pt-pills">
+          <span className={!pickedAct ? 'on' : ''}>Shut down</span>
+          <span className={pickedAct ? 'on' : ''}>Sleep</span>
+          <span>Hibernate</span>
+        </div>
+        <div className="m-pt-pills">
+          <span>30m</span>
+          <span className={pickedTime ? 'on' : ''}>1 hr</span>
+          <span>2 hr</span>
+        </div>
+        <div className={'m-pt-go' + (started ? ' done' : '')}>{started ? 'Scheduled ✓' : 'Start timer'}</div>
+      </Menu>
+      <Dock y={40} />
+      <Cursor x={p[0]} y={p[1]} down={click} />
+    </Stage>
+  );
+}
+
+// Notification controls: unread bell button at top right opens the
+// notification sheet on click, and the header mute bell toggles quiet mode.
+function NotifControlsScene({ t }) {
+  const notifBtnW = 24;
+  const r = barRight({ notif: notifBtnW });
+  const bar = seg(t, 450, 780, E.out) - seg(t, 7650, 8000, E.in);
+  const sheet = seg(t, 1950, 2320, E.out) - seg(t, 6950, 7250, E.in);
+  const muted = t > 4350 && t < 6450;
+  const unread = t > 2200 ? 2 : 2;
+
+  const btnPos = [r.notif.c, 9];
+  const mutePos = [W - 44, 34];
+  const p = path(t, [
+    [0, [215, 145]],
+    [450, [240, 1]],
+    [1650, btnPos],
+    [2050, btnPos],
+    [4050, mutePos],
+    [4500, mutePos],
+    [6100, mutePos],
+    [6550, mutePos],
+    [7600, [215, 145]],
+    [8600, [215, 145]],
+  ]);
+  const click = during(t, 1800, 1960) || during(t, 4220, 4380) || during(t, 6320, 6480);
+
+  const notifExtra = {
+    notif: {
+      w: notifBtnW,
+      node: (
+        <span className={'m-nb-btn' + (muted ? ' muted' : '') + (sheet > 0.2 ? ' on' : '')}>
+          {Ico.bell}
+          <i className="m-nb-count">{unread}</i>
+        </span>
+      ),
+    },
+  };
+
+  return (
+    <Stage>
+      <AppWindow x={36} y={44} w={228} h={146} title="Spotify" />
+      <Pill parts={pillParts({ song: SONG })} show={1 - bar} />
+      <Bar y={HIDDEN * (1 - bar)} app="Spotify" song={null} extra={notifExtra} hi={sheet > 0.2 ? 'notif' : null} />
+      {sheet > 0.01 && (
+        <div
+          className="m-nsheet"
+          style={{
+            opacity: clamp(sheet * 1.5),
+            transform: `translateY(${(1 - sheet) * -8}px)`,
+          }}
+        >
+          <div className="m-nsheet-head">
+            <span>NOTIFICATIONS</span>
+            <span className="m-nsheet-acts">
+              <span className={'m-nsheet-mute' + (muted ? ' on' : '')} title="Mute">
+                {Ico.bell}
+                {muted && <i className="m-slash" />}
+              </span>
+              <span className="m-dim">Clear</span>
+            </span>
+          </div>
+          {muted && <div className="m-nsheet-banner">Pop-ups muted · still saved here</div>}
+          <div className="m-nsheet-item">
+            <span className="m-notif-ico" style={{ background: '#5865f2' }}>D</span>
+            <span className="m-nsheet-txt">
+              <b>Alex</b>
+              <span className="m-dim">Hopping on in 5</span>
+            </span>
+          </div>
+          <div className="m-nsheet-item">
+            <span className="m-notif-ico" style={{ background: '#1db954' }}>S</span>
+            <span className="m-nsheet-txt">
+              <b>Steam</b>
+              <span className="m-dim">Update finished</span>
+            </span>
+          </div>
+        </div>
+      )}
+      <Dock y={40} />
+      <Cursor x={p[0]} y={p[1]} down={click} />
+    </Stage>
+  );
+}
+
+// Separate scale sliders for the top bar, pill and dock.
+function ScalingScene({ t }) {
+  const drag = kf(t, [
+    [0, 0],
+    [1700, 0],
+    [3500, 1, E.inOut],
+    [5200, 1],
+    [6600, 0, E.inOut],
+    [7800, 0],
+  ]);
+  const scale = 1 + 0.35 * drag;
+  const pct = Math.round(scale * 100);
+  const trackX0 = 152;
+  const trackX1 = 248;
+  const knobX = trackX0 + (trackX1 - trackX0) * drag;
+  const knobY = 128;
+  const p = path(t, [
+    [0, [220, 168]],
+    [1450, [trackX0, knobY]],
+    [1700, [trackX0, knobY]],
+    [3500, [trackX1, knobY]],
+    [5200, [trackX1, knobY]],
+    [6600, [trackX0, knobY]],
+    [7400, [220, 168]],
+    [7800, [220, 168]],
+  ]);
+  const grabbing = during(t, 1600, 3600) || during(t, 5100, 6700);
+  return (
+    <Stage>
+      <div style={{ position: 'absolute', inset: 0, transformOrigin: '50% 0%', transform: `scale(${scale.toFixed(3)})` }}>
+        <Pill parts={pillParts({ song: SONG })} y={6} />
+      </div>
+      <div className="m-scale-card">
+        <div className="m-menu-title">SCALE</div>
+        <div className="m-scale-row">
+          <span>Top bar · Pill · Dock</span>
+          <b>{pct}%</b>
+        </div>
+        <div className="m-scale-track">
+          <i className="m-scale-fill" style={{ width: drag * 100 + '%' }} />
+          <i className="m-scale-knob" style={{ left: drag * 100 + '%' }} />
+        </div>
+      </div>
+      <div style={{ position: 'absolute', inset: 0, transformOrigin: '50% 100%', transform: `scale(${scale.toFixed(3)})` }}>
+        <Dock running={['chrome', 'spotify']} />
+      </div>
+      <Cursor x={p[0]} y={p[1]} grab={grabbing} down={grabbing} />
+    </Stage>
+  );
+}
+
 export const SCENES = {
   boot: { loop: 7000, Scene: Boot },
   topbar: { loop: 7600, Scene: TopBar },
@@ -850,6 +1112,10 @@ export const SCENES = {
   admin: { loop: 6000, Scene: Admin },
   winkey: { loop: 5000, Scene: WinKey },
   showdesktop: { loop: 8400, Scene: ShowDesktop },
+  dimmer: { loop: 8400, Scene: DimmerScene },
+  powertimer: { loop: 8600, Scene: PowerTimerScene },
+  notifcontrols: { loop: 8600, Scene: NotifControlsScene },
+  scaling: { loop: 7800, Scene: ScalingScene },
   allset: { loop: 1400 * 1000, Scene: AllSet },
 };
 export { W, H };

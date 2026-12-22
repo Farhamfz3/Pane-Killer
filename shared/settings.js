@@ -45,6 +45,7 @@ const ALL_BAR_ITEMS = [
   { id: 'downloads', label: 'Downloads', side: 'right' },
   { id: 'weather', label: 'Weather', side: 'right' },
   { id: 'clock', label: 'Clock', side: 'right' },
+  { id: 'notifications', label: 'Notifications', side: 'right' },
 ];
 export const BAR_ITEMS = ALL_BAR_ITEMS.filter(i => i.id !== 'downloads' || FEATURES.downloads);
 export const BAR_SIDES = ['left', 'center', 'right'];
@@ -83,6 +84,7 @@ export const DEFAULTS = {
   barAutoHide: true,
   barRevealDelay: 150, // ms the cursor rests on the top edge before the bar opens
   barHideDelay: 350, // ms after leaving before it tucks away
+  barTriggerWidth: 0, // % of screen width at the top edge that opens the bar (0 = around the pill)
   clock24: false,
   clockSeconds: false,
   clockDate: true, // the day and date next to the time
@@ -105,6 +107,13 @@ export const DEFAULTS = {
   // dock
   dockAutoHide: true,
   dockSize: 46, // icon size in px
+
+  // scale (Settings › Top bar / Pill / Dock › Scale): 1 = 100%; see
+  // shared/zoom.js. The top bar's also covers its menus and the
+  // notification area and pop-ups.
+  barScale: 1,
+  pillScale: 1,
+  dockScale: 1,
   dockMagnify: true,
   dockMagnifyAmount: 1.4, // how big the icon under the cursor gets
   dockRevealDelay: 60,
@@ -117,6 +126,17 @@ export const DEFAULTS = {
   popupSeconds: 6,
   maxPopups: 3,
   hideWindowsPopups: true, // Windows' own notification pop-ups off while Pane Killer runs
+  notifsMuted: false, // mute notification pop-ups and pill cards (still kept in the notification centre)
+  muteNotifsInGame: true, // automatically mute notifications while a game is detected
+  notifCenterTrigger: 'auto', // 'auto' (opens with the top bar) | 'click' (opens only from the top-right bell button)
+
+  // screen dimmer (idle dim + optional smooth blur overlay)
+  dimEnabled: false,
+  dimAfter: 120, // seconds of inactivity before dimming
+  dimAmount: 60, // dimming darkness % (10-95)
+  dimBlur: false, // smoothly blur the screen along with dimming
+  dimBlurAmount: 70, // blur strength % (10-100)
+  dimSkipFullscreen: true, // pause while a game or full-screen app/video is in front
 
   // updates
   checkUpdates: true, // look for a newer Pane Killer on GitHub (every 6 hours)

@@ -253,6 +253,26 @@ button {
 .row-extra {
   padding-top: 6px;
 }
+.trigger-bar {
+  position: relative;
+  height: 5px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 10%);
+  overflow: hidden;
+}
+.trigger-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width var(--med) var(--ease);
+}
+.trigger-fill.auto {
+  opacity: 0.55;
+}
 .row.armed {
   margin: 0 -8px;
   padding: 7px 8px;

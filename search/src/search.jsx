@@ -411,6 +411,7 @@ const SETTINGS_PAGES = [
 const COMMANDS = [
   ['lock', 'Lock', 'lock screen', '◰', { power: 'lock' }],
   ['sleep', 'Sleep', 'suspend standby', '☾', { power: 'sleep', confirm: true }],
+  ['hibernate', 'Hibernate', 'hibernate deep sleep suspend to disk', '❄\uFE0E', { power: 'hibernate', confirm: true }],
   ['restart', 'Restart', 'reboot', '↻', { power: 'restart', confirm: true }],
   ['shutdown', 'Shut down', 'shutdown power off turn off', '⏻', { power: 'shutdown', confirm: true }],
   ['signout', 'Sign out', 'log off logout log out', '⇥', { power: 'signout', confirm: true }],

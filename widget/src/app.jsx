@@ -13,6 +13,7 @@
       import * as zebar from 'https://esm.sh/zebar@3.0';
       import { runHelper, lockDownPage, callHelper, reportProblem, makeLog } from '../../shared/life.js';
       import { getSettings, onSettings, invertRgb, barLayout, BAR_SIDES, num, FEATURES } from '../../shared/settings.js';
+      import { scaleOf } from '../../shared/zoom.js';
       import { useImageColors } from '../../shared/colors.js';
       import { startDragReorder, clickAllowed, moveItem, markDragged } from '../../shared/drag.js';
       import { openSettingsWindow } from '../../shared/open-settings.js';
@@ -561,8 +562,9 @@
               if (Math.abs(tw - s.w) < 0.25) s.w = tw;
             }
             if (s.x !== px || s.w !== pw) {
-              el.style.translate = s.x.toFixed(2) + 'px 0';
-              el.style.width = s.w.toFixed(2) + 'px';
+              // (measured on screen; drawn inside the zoomed bar)
+              el.style.translate = (s.x / BZ).toFixed(2) + 'px 0';
+              el.style.width = (s.w / BZ).toFixed(2) + 'px';
               // the accent colour layer rides along
               const tint = el.nextElementSibling;
               if (tint?.classList.contains('highlight-tint')) {
@@ -1023,8 +1025,17 @@
           };
         }, [dlOn]);
         const tm = show.pillTimers !== false ? pillTimer(timers, tNow) : null;
+        const { sched: pwrSched, now: pwrNow } = usePowerSched();
+        const pwrLeft = pwrSched ? Math.max(0, pwrSched.at - pwrNow) : 0;
+        const pwrMeta = pwrSched ? POWER_SCHED[pwrSched.action] : null;
         const normal = () => (
           <>
+            {pwrMeta && pwrLeft > 0 && (
+              <span className="mini-part mini-power-sched" title={pwrMeta.label + ' in ' + fmtClock(pwrLeft, true)}>
+                <span className="mini-pwr-glyph">{pwrMeta.glyph}&#xFE0E;</span>
+                <Roll text={fmtClock(pwrLeft, true)} />
+              </span>
+            )}
             {tm && (
               <span className={'mini-part mini-timer' + (tm.done ? ' done' : '') + (tm.paused ? ' paused' : '')}>
                 <TimerIcon kind={tm.t.kind} className="mini-ico" />
@@ -1230,7 +1241,7 @@
       /* The power button (top left): opens the power menu. */
       const SHELL_NAME = 'Pane Killer';
       // what the settings window may ask the bar's helper to do
-      const SETTINGS_HELPER_CMDS = ['adminstatus', 'adminsetup', 'winkeystatus', 'winkeysetup', 'pickfolder', 'shellquit', 'open', 'reindex', 'indexstatus', 'settingswin', 'backdrop', 'fbinfo', 'feedback', 'fbstatus', 'ytinstall', 'fbupload'];
+      const SETTINGS_HELPER_CMDS = ['adminstatus', 'adminsetup', 'winkeystatus', 'winkeysetup', 'pickfolder', 'shellquit', 'open', 'reindex', 'indexstatus', 'settingswin', 'backdrop', 'fbinfo', 'feedback', 'fbstatus', 'ytinstall', 'fbupload', 'dimmer'];
       // Pane Killer's own windows, by who's asking (see the relay below)
       const PK_WINDOWS = { settings: 'Pane Killer settings', tour: 'Pane Killer tour', feedback: 'Pane Killer feedback' };
       function PowerButton({ i, onMenu, active }) {
@@ -1272,16 +1283,234 @@
         );
       }
 
+      /* Scheduled power action (shut down / sleep / hibernate in X time),
+         stored in localStorage so every monitor's top bar sees it; only the
+         main bar actually triggers it when the countdown finishes. */
+      const POWER_SCHED_KEY = 'pk-power-schedule';
+      const POWER_SCHED = {
+        shutdown: { label: 'Shut down', verb: 'Shutting down', glyph: '⏻' },
+        sleep: { label: 'Sleep', verb: 'Sleeping', glyph: '☾' },
+        hibernate: { label: 'Hibernate', verb: 'Hibernating', glyph: '❄' },
+      };
+      const powerSchedSubs = new Set();
+      function getPowerSched() {
+        try {
+          const v = JSON.parse(localStorage.getItem(POWER_SCHED_KEY) || 'null');
+          if (!v || !POWER_SCHED[v.action] || !Number.isFinite(v.at)) return null;
+          return v;
+        } catch {
+          return null;
+        }
+      }
+      function setPowerSched(next) {
+        try {
+          if (next) localStorage.setItem(POWER_SCHED_KEY, JSON.stringify(next));
+          else localStorage.removeItem(POWER_SCHED_KEY);
+        } catch {}
+        powerSchedSubs.forEach(fn => {
+          try {
+            fn(next);
+          } catch {}
+        });
+        try {
+          channel?.postMessage({ type: 'pk-power-sched' });
+        } catch {}
+      }
+      function usePowerSched() {
+        const [sched, setSched] = useState(getPowerSched);
+        const [now, setNow] = useState(Date.now);
+        useEffect(() => {
+          const sync = () => {
+            setSched(getPowerSched());
+            setNow(Date.now());
+          };
+          powerSchedSubs.add(sync);
+          const onStore = e => (e.key === POWER_SCHED_KEY || e.key === null) && sync();
+          const onMsg = e => e.data?.type === 'pk-power-sched' && sync();
+          window.addEventListener('storage', onStore);
+          channel?.addEventListener('message', onMsg);
+          return () => {
+            powerSchedSubs.delete(sync);
+            window.removeEventListener('storage', onStore);
+            channel?.removeEventListener('message', onMsg);
+          };
+        }, []);
+        useEffect(() => {
+          if (!sched) return;
+          const iv = setInterval(() => setNow(Date.now()), 1000);
+          return () => clearInterval(iv);
+        }, [!!sched]);
+        return { sched, now };
+      }
+
+      function PowerScheduleView({ ready, sched, now, onBack }) {
+        const [action, setAction] = useState(() => sched?.action || 'shutdown');
+        const [hours, setHours] = useState('0');
+        const [mins, setMins] = useState('30');
+        const [armed, setArmed] = useState(false);
+        const armTimer = useRef(null);
+        useEffect(() => () => clearTimeout(armTimer.current), []);
+        const h = Math.max(0, Math.min(24, parseInt(hours, 10) || 0));
+        const m = Math.max(0, Math.min(59, parseInt(mins, 10) || 0));
+        const totalMs = (h * 60 + m) * 60000;
+        const meta = POWER_SCHED[action];
+        const left = sched ? Math.max(0, sched.at - now) : 0;
+        const activeMeta = sched ? POWER_SCHED[sched.action] : null;
+        const presets = [
+          { label: '15m', h: 0, m: 15 },
+          { label: '30m', h: 0, m: 30 },
+          { label: '1h', h: 1, m: 0 },
+          { label: '2h', h: 2, m: 0 },
+          { label: '3h', h: 3, m: 0 },
+        ];
+        const disarm = () => {
+          clearTimeout(armTimer.current);
+          setArmed(false);
+        };
+        const pickPreset = p => {
+          setHours(String(p.h));
+          setMins(String(p.m));
+          disarm();
+        };
+        const submit = () => {
+          if (!ready || totalMs <= 0) return;
+          if (!armed) {
+            setArmed(true);
+            clearTimeout(armTimer.current);
+            armTimer.current = setTimeout(() => setArmed(false), 4000);
+            return;
+          }
+          disarm();
+          setPowerSched({ action, at: Date.now() + totalMs, dur: totalMs });
+          log('scheduled ' + action + ' in ' + fmtDur(totalMs));
+        };
+        const targetClock = at => {
+          const { time, ampm } = formatTime(new Date(at));
+          return time + (ampm ? ' ' + ampm : '');
+        };
+        return (
+          <div className="sched-view">
+            <div className="sched-head">
+              <button className="sched-back" onClick={onBack}>
+                ‹ Power
+              </button>
+              <span className="menu-label">Schedule</span>
+            </div>
+            {activeMeta && left > 0 && (
+              <div className="sched-active">
+                <div className="sched-active-info">
+                  <span className="sched-active-title">
+                    <span className="sys-glyph">{activeMeta.glyph}&#xFE0E;</span> {activeMeta.label} in{' '}
+                    <strong>{fmtClock(left, true)}</strong>
+                  </span>
+                  <span className="sched-active-sub">at {targetClock(sched.at)}</span>
+                </div>
+                <button
+                  className="mini-btn"
+                  onClick={() => {
+                    setPowerSched(null);
+                    log('scheduled power cancelled');
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+            <div className="sched-actions">
+              {Object.entries(POWER_SCHED).map(([k, info]) => (
+                <button
+                  key={k}
+                  className={'sched-act' + (action === k ? ' on' : '')}
+                  onClick={() => {
+                    setAction(k);
+                    disarm();
+                  }}
+                >
+                  <span className="sys-glyph">{info.glyph}&#xFE0E;</span>
+                  <span>{info.label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="sched-presets">
+              {presets.map(p => (
+                <button
+                  key={p.label}
+                  className={'sched-preset' + (h === p.h && m === p.m ? ' on' : '')}
+                  onClick={() => pickPreset(p)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="sched-custom">
+              <label className="sched-field">
+                <input
+                  type="number"
+                  min={0}
+                  max={24}
+                  value={hours}
+                  onChange={e => {
+                    setHours(e.target.value.replace(/[^\d]/g, '').slice(0, 2));
+                    disarm();
+                  }}
+                  onKeyDown={e => e.key === 'Enter' && submit()}
+                />
+                <span>h</span>
+              </label>
+              <label className="sched-field">
+                <input
+                  type="number"
+                  min={0}
+                  max={59}
+                  value={mins}
+                  onChange={e => {
+                    setMins(e.target.value.replace(/[^\d]/g, '').slice(0, 2));
+                    disarm();
+                  }}
+                  onKeyDown={e => e.key === 'Enter' && submit()}
+                />
+                <span>m</span>
+              </label>
+              <span className="sched-at">{totalMs > 0 ? 'at ' + targetClock(Date.now() + totalMs) : 'Pick a time'}</span>
+            </div>
+            <button
+              className={'menu-row clickable sched-go' + (armed ? ' armed' : '')}
+              disabled={!ready || totalMs <= 0}
+              onClick={submit}
+            >
+              <span className="sys-glyph">{meta.glyph}&#xFE0E;</span>
+              <span className="net-name">
+                {armed ? 'Click again to confirm' : totalMs > 0 ? meta.label + ' in ' + fmtDur(totalMs) : 'Set a time'}
+              </span>
+            </button>
+          </div>
+        );
+      }
+
       function SysMenu({ ready, close }) {
+        const [view, setView] = useState('main');
         const [armed, setArmed] = useState(null);
         const [doing, setDoing] = useState(null);
         const timer = useRef(null);
+        const { sched, now } = usePowerSched();
+        const schedLeft = sched ? Math.max(0, sched.at - now) : 0;
+        const schedMeta = sched && schedLeft > 0 ? POWER_SCHED[sched.action] : null;
         useEffect(() => () => clearTimeout(timer.current), []);
+        if (view === 'schedule') {
+          return <PowerScheduleView ready={ready} sched={sched} now={now} onBack={() => setView('main')} />;
+        }
         const rows = [
           { id: 'shutdown', label: 'Shut down', glyph: '⏻', ask: 'Click again to shut down' },
           { id: 'restart', label: 'Restart', glyph: '↻', ask: 'Click again to restart' },
           { id: 'sleep', label: 'Sleep', glyph: '☾', ask: 'Click again to sleep' },
           { id: 'hibernate', label: 'Hibernate', glyph: '❄', ask: 'Click again to hibernate' },
+          {
+            id: 'schedule',
+            label: schedMeta ? schedMeta.label + ' in ' + fmtClock(schedLeft, true) : 'Schedule power…',
+            glyph: schedMeta ? schedMeta.glyph : '⏱',
+            sub: true,
+            active: !!schedMeta,
+          },
           { sep: true },
           // (no asking twice: a click anywhere brings the screen back)
           { id: 'blackout', label: 'Blackout', glyph: '■', now: true },
@@ -1292,6 +1521,12 @@
         ];
         const run = async r => {
           if (doing) return;
+          if (r.sub) {
+            clearTimeout(timer.current);
+            setArmed(null);
+            setView('schedule');
+            return;
+          }
           if (r.now) {
             close();
             // let the menu fold away first so the blackout fades in cleanly
@@ -1324,13 +1559,19 @@
               ) : (
                 <button
                   key={r.id}
-                  className={'menu-row clickable sys-row' + (armed === r.id ? ' armed' : '') + (r.id.startsWith('shell') ? ' shell' : '')}
+                  className={
+                    'menu-row clickable sys-row' +
+                    (armed === r.id ? ' armed' : '') +
+                    (r.active ? ' sched-on' : '') +
+                    (r.id.startsWith('shell') ? ' shell' : '')
+                  }
                   style={{ '--n': n }}
                   disabled={!ready || (!!doing && doing !== r.id)}
                   onClick={() => run(r)}
                 >
                   <span className="sys-glyph">{r.glyph}&#xFE0E;</span>
                   <span className="net-name">{doing === r.id ? (r.id === 'shell-quit' ? 'Quitting…' : r.id === 'shell-restart' ? 'Restarting…' : r.label) : armed === r.id ? r.ask : r.label}</span>
+                  {r.sub && <span className="sys-chev">›</span>}
                   {doing === r.id && <Dots />}
                 </button>
               ),
@@ -1477,7 +1718,7 @@
             el.style.transition = 'none';
           }
           const cur = ev.clientX - grab;
-          el.style.translate = cur - base[index] + 'px 0';
+          el.style.translate = (cur - base[index]) / BZ + 'px 0';
           let t = 0;
           for (let n = 0; n < row.length; n++) if (n !== index && base[n] < cur) t++;
           target = t;
@@ -1486,7 +1727,7 @@
             let shift = 0;
             if (index < target && n > index && n <= target) shift = -w;
             if (index > target && n >= target && n < index) shift = w;
-            it.style.translate = shift + 'px 0';
+            it.style.translate = shift / BZ + 'px 0';
           });
           // past the arrow or not: it says so
           const chev = row.findIndex(it => it.classList.contains('chevron'));
@@ -3439,7 +3680,7 @@
         );
       }
 
-      const MENU_WIDTH = { dls: 340, timers: 290, sys: 270, bright: 290, audio: 290, wifi: 290, bt: 290, stats: 300, power: 260, airplane: 250, kbd: 260, app: 280, weather: 340 };
+      const MENU_WIDTH = { dls: 340, timers: 290, sys: 292, bright: 290, audio: 290, wifi: 290, bt: 290, stats: 300, power: 260, airplane: 250, kbd: 260, app: 280, weather: 340 };
 
       /* Positions the open menu under its icon, animates it in and out, and
          asks the window to grow so the menu fits. */
@@ -3484,7 +3725,8 @@
           if (!current) return;
           const el = panelRef.current;
           let alive = true;
-          const fit = () => onHeight(el.offsetTop + el.offsetHeight + 14);
+          // (layout px of the zoomed menu → on-screen px)
+          const fit = () => onHeight((el.offsetTop + el.offsetHeight + 14) * BZ);
           Promise.resolve(fit()).then(() => {
             if (alive) requestAnimationFrame(() => alive && setOpen(true));
           });
@@ -3503,25 +3745,28 @@
         // the notification sheet rolls up out of the way of a menu above it
         // (it hangs from the bar's right end: see notify)
         const menuSpan = !menu ? null : (() => {
-          const w = MENU_WIDTH[menu.id] || 280;
+          const w = (MENU_WIDTH[menu.id] || 280) * BZ;
           const x0 = clamp(menu.x - w / 2, 8, window.innerWidth - w - 8);
           return x0 + ',' + (x0 + w);
         })();
         useEffect(() => {
           if (!main?.()) return;
           const [x0, x1] = menuSpan ? menuSpan.split(',').map(Number) : [0, 0];
-          channel?.postMessage({ type: 'bar-menu', open: !!menuSpan, x0, x1 });
+          channel?.postMessage({ type: 'bar-menu', open: !!menuSpan, x0, x1, winW: window.innerWidth });
         }, [menuSpan]);
 
         if (!current) return null;
+        // placed on screen (current.x is the trigger's middle, on-screen
+        // px), drawn in the menu's own zoomed px
         const w = MENU_WIDTH[current.id] || 280;
-        const left = clamp(current.x - w / 2, 8, window.innerWidth - w - 8);
+        const leftV = clamp(current.x - (w * BZ) / 2, 8, window.innerWidth - w * BZ - 8);
+        const left = leftV / BZ;
         return (
           <div
             ref={panelRef}
             key={current.id}
             className={'menu menu-' + current.id + (open ? ' open' : '')}
-            style={{ left, width: w, '--origin': current.x - left + 'px' }}
+            style={{ left, width: w, '--origin': (current.x - leftV) / BZ + 'px' }}
           >
             <MenuBoundary key={current.id}>
             {current.id === 'audio' && <AudioMenu audio={audio} ready={ready} close={close} />}
@@ -4102,16 +4347,18 @@
           channel.postMessage({ type: 'hello' });
           return () => channel.removeEventListener('message', on);
         }, []);
-        const showDate = useSettingsNow().clockDate !== false;
+        const st = useSettingsNow();
+        const showDate = st.clockDate !== false;
+        const clickMode = st.notifCenterTrigger === 'click';
         const day = now.toLocaleDateString('en-CA', { weekday: 'short' });
         const date = now.toLocaleDateString('en-CA', { day: 'numeric', month: 'short' });
         const { time, ampm } = formatTime(now);
         return (
           <div
-            className={'item clock ' + (open ? 'center-open ' : '') + (unread ? 'has-unread' : '')}
+            className={'item clock ' + (open && !clickMode ? 'center-open ' : '') + (unread && !clickMode ? 'has-unread' : '')}
             style={{ '--i': i }}
           >
-            <span className="unread-dot" />
+            {!clickMode && <span className="unread-dot" />}
             {showDate && (
               <span className="clock-date">
                 {day} {date}
@@ -4123,8 +4370,47 @@
         );
       }
 
+      /* Top-right notifications button (shown when Settings › Notifications ›
+         Notification area is set to "On click"). Indicates unread count and
+         muted state before you click it. */
+      function NotifButton({ i, onOpen }) {
+        const st = useSettingsNow();
+        const [unread, setUnread] = useState(0);
+        const [open, setOpen] = useState(false);
+        useEffect(() => {
+          if (!channel) return;
+          const on = e => {
+            if (e.data?.type === 'unread') setUnread(e.data.count || 0);
+            if (e.data?.type === 'center') setOpen(!!e.data.open);
+          };
+          channel.addEventListener('message', on);
+          channel.postMessage({ type: 'hello' });
+          return () => channel.removeEventListener('message', on);
+        }, []);
+        if (st.notifCenterTrigger !== 'click') return null;
+        const muted = !!st.notifsMuted;
+        return (
+          <div
+            className={'item notif-btn' + (open ? ' active' : '') + (unread > 0 ? ' has-unread' : '') + (muted ? ' muted' : '')}
+            style={{ '--i': i }}
+            title={unread > 0 ? unread + ' unread notification' + (unread === 1 ? '' : 's') : muted ? 'Notifications (muted)' : 'Notifications'}
+            onClick={() => {
+              onOpen?.();
+              channel?.postMessage({ type: 'center-toggle' });
+            }}
+          >
+            <svg className="ico notif-ico" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4.2 10.6c.7-.8 1.1-1.9 1.1-3.3a2.7 2.7 0 0 1 5.4 0c0 1.4.4 2.5 1.1 3.3H4.2z" />
+              <path d="M6.6 12.6a1.6 1.6 0 0 0 2.8 0" />
+              {muted && <path d="M2.6 2.6l10.8 10.8" />}
+            </svg>
+            {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
+          </div>
+        );
+      }
+
       /* ───────────────────────── full bar ───────────────────────── */
-      function Bar({ output, app, status, onMenu, menu, lang, ready, bright, hideMini, onHideMini }) {
+      function Bar({ output, app, status, onMenu, menu, lang, ready, bright, hideMini, onHideMini, onOpenCenter }) {
         // what's on the bar, and where, is a setting (see BAR_ITEMS)
         const layout = barLayout(useSettingsNow());
         const item = (id, i) => {
@@ -4161,6 +4447,8 @@
               return <Weather key={id} weather={output.weather} i={i} onMenu={onMenu} active={menu === 'weather'} />;
             case 'clock':
               return <Clock key={id} i={i} />;
+            case 'notifications':
+              return <NotifButton key={id} i={i} onOpen={onOpenCenter} />;
             case 'timers':
               return <TimersItem key={id} i={i} onMenu={onMenu} active={menu === 'timers'} />;
             case 'downloads':
@@ -4209,6 +4497,18 @@
       // Full-size window geometry (physical px): captured at start, then
       // taken from the screen itself whenever that changes.
       const BAR_CSS_H = 50; // the bar window's height (zpack.json)
+      // The scale of the full bar (with its menus) and of the pill
+      // (Settings › Top bar / Pill › Scale; see shared/zoom.js): CSS zoom
+      // via --bar-zoom / --pill-zoom. The window is as tall as the bigger
+      // of the two needs (never less than 50 px).
+      let BZ = scaleOf(getSettings(), 'barScale');
+      let PZ = scaleOf(getSettings(), 'pillScale');
+      const barCssH = () => BAR_CSS_H * Math.max(1, BZ, PZ);
+      const applyZoomVars = () => {
+        document.documentElement.style.setProperty('--bar-zoom', String(BZ));
+        document.documentElement.style.setProperty('--pill-zoom', String(PZ));
+      };
+      applyZoomVars();
       let fullGeo = null;
       async function captureGeometry() {
         const t = tauriWin();
@@ -4219,7 +4519,7 @@
             t.outerSize(),
             t.scaleFactor(),
           ]);
-          fullGeo = { x: pos.x, y: pos.y, w: size.width, h: size.height, scale };
+          fullGeo = { x: pos.x, y: pos.y, w: size.width, h: Math.max(size.height, Math.round(barCssH() * scale)), scale };
           winBox = { x: pos.x, y: pos.y, w: size.width, h: size.height };
           log('window ' + JSON.stringify(fullGeo));
         } catch (err) {
@@ -4536,7 +4836,10 @@
         pillHiddenRef.current = pillHidden;
         const gameRef = useRef(game);
         gameRef.current = game;
-        useEffect(() => log('game in front: ' + game), [game]);
+        useEffect(() => {
+          log('game in front: ' + game);
+          if (isMainRef.current()) channel?.postMessage({ type: 'pk-game', on: !!game });
+        }, [game]);
 
         // Wi-Fi / Bluetooth state for the bar icons.
         const [status, setStatus] = useState(null);
@@ -4624,8 +4927,9 @@
           if (!ready || !helperPort) return;
           if (!seeThrough) return glass.off();
           const cs = getComputedStyle(document.documentElement);
-          const band = parseFloat(cs.getPropertyValue('--band')) || 26;
-          const fade = parseFloat(cs.getPropertyValue('--fade')) || 24;
+          // (the band is zoomed: its on-screen height)
+          const band = (parseFloat(cs.getPropertyValue('--band')) || 26) * BZ;
+          const fade = (parseFloat(cs.getPropertyValue('--fade')) || 24) * BZ;
           const on = mode === 'full';
           const at = { x: 0, y: 0, w: window.innerWidth, h: band };
           const away = { ...at, y: -(band + fade) }; // the bar slides up by its own height
@@ -4670,6 +4974,8 @@
               if (!e.data.on && modeRef.current === 'full' && !hovering.current) scheduleClose(SETTINGS.hideDelay);
             } else if (t === 'bar-mode?') {
               channel.postMessage({ type: 'bar-mode', mode: modeRef.current, intro: Date.now() < introEnds.current, main: isMainRef.current(), title: WINDOW_TITLE });
+            } else if (t === 'pk-game?') {
+              if (isMainRef.current()) channel.postMessage({ type: 'pk-game', on: !!gameRef.current });
             } else if (t === 'helper-call') {
               // The settings and tour windows have no helper of their own:
               // the main bar runs these few things for them.
@@ -4786,7 +5092,7 @@
             const sw = sheetW.current;
             if (sw > 0 && m !== 'mini' && !shrunk) {
               const s = window.devicePixelRatio || 1;
-              const band = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--band')) || 26;
+              const band = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--band')) || 26) * BZ;
               Object.assign(args, { cx: Math.floor((window.innerWidth - sw) * s), cy: Math.round(band * s), cw: Math.ceil(sw * s) + 2, ch: 100000 });
             }
           }
@@ -4818,13 +5124,18 @@
           if (key === regionKey.current) return;
           regionKey.current = key;
           helper('region', args).catch(() => (regionKey.current = ''));
-          if (args.w > 0) reportSpan(args);
+          if (args.w > 0) {
+            lastPillArgs.current = args;
+            reportSpan(args);
+          }
         };
         applyRegionRef.current = applyRegion;
-        // Tell the helper where the pill is, so only the top edge around it
-        // (with a little room either side) brings the bar down.
+        // Tell the helper which stretch of the top edge opens the bar: either
+        // the user's chosen % of the screen width (centred), or around the pill
+        // when set to Auto (0).
         const spanKey = useRef('');
         const winX = useRef(null);
+        const lastPillArgs = useRef(null);
         const reportSpan = async a => {
           try {
             if (winX.current == null) winX.current = (await tauriWin()?.outerPosition())?.x ?? 0;
@@ -4832,11 +5143,26 @@
             winX.current = 0;
           }
           const s = window.devicePixelRatio || 1;
-          const room = 40 * s;
-          const mid = winX.current + a.x + a.w / 2;
-          const half = Math.max(a.w / 2 + room, 130 * s);
-          const span = { l: Math.round(mid - half), r: Math.round(mid + half) };
-          const k = span.l + ':' + span.r;
+          const pct = num(getSettings().barTriggerWidth, 0, 100, 0);
+          const near = Math.round((26 + 24 + 40) * BZ * s);
+          let l = 0;
+          let r = 0;
+          if (pct > 0) {
+            const monX = monitorRef.current?.x ?? winX.current;
+            const monW = monitorRef.current?.w || Math.round(window.innerWidth * s);
+            const mid = monX + monW / 2;
+            const half = (monW * pct) / 200;
+            l = Math.round(mid - half);
+            r = Math.round(mid + half);
+          } else if (a && a.w > 0) {
+            const room = 40 * s;
+            const mid = winX.current + a.x + a.w / 2;
+            const half = Math.max(a.w / 2 + room, 130 * s);
+            l = Math.round(mid - half);
+            r = Math.round(mid + half);
+          }
+          const span = { l, r, near };
+          const k = span.l + ':' + span.r + ':' + span.near;
           if (k === spanKey.current) return;
           spanKey.current = k;
           helper('barspan', span).catch(() => (spanKey.current = ''));
@@ -4847,6 +5173,7 @@
           regionKey.current = '';
           spanKey.current = '';
           applyRegion();
+          reportSpan(lastPillArgs.current);
           // (the bar folded away before the helper was up: room for cards now)
           if (modeRef.current === 'mini' && !settling.current) setTall(true);
         }, [ready]);
@@ -4933,7 +5260,9 @@
               // room under the pill for its cards (the window is see-through
               // and only the pill catches the mouse, so the extra height is
               // invisible); back to bar height when the bar comes out
-              setTall(true);
+              setTall(true).then(() => {
+                if (stageQueue.current.length && modeRef.current === 'mini') nextStage();
+              });
               // clipped to the pill now: the pill catches the mouse again
               if (modeRef.current === 'mini') setTimeout(() => modeRef.current === 'mini' && setPassThrough(false), 60);
             }, 600);
@@ -4949,7 +5278,7 @@
         };
 
         // settings changed (here or in another widget): redraw, and follow
-        // "tuck the top bar away" right away
+        // "tuck the top bar away", trigger width and notification mute right away
         const [, setSettingsVer] = useState(0);
         useEffect(
           () =>
@@ -4958,6 +5287,14 @@
               if (n.barAutoHide !== b.barAutoHide) {
                 if (!n.barAutoHide && modeRef.current === 'mini') open();
                 else if (n.barAutoHide && modeRef.current === 'full' && !hovering.current && !menuRef.current) scheduleClose(SETTINGS.hideDelay + 300);
+              }
+              if (n.barTriggerWidth !== b.barTriggerWidth && helperPort) {
+                spanKey.current = '';
+                reportSpan(lastPillArgs.current);
+              }
+              if (n.notifsMuted && !b.notifsMuted) {
+                stageQueue.current = stageQueue.current.filter(x => x.kind !== 'notif');
+                if (stageRef.current?.kind === 'notif') endStage();
               }
             }),
           [],
@@ -5196,7 +5533,7 @@
         const TALL_CSS = 150;
         const canTakeOver = () =>
           modeRef.current === 'mini' && !pillHiddenRef.current && !shrunk && !busy.current && !!fullGeo && !!helperPort;
-        const tallPx = () => (fullGeo ? Math.max(fullGeo.h, Math.ceil(TALL_CSS * fullGeo.scale)) : 0);
+        const tallPx = () => (fullGeo ? Math.max(fullGeo.h, Math.ceil(TALL_CSS * PZ * fullGeo.scale)) : 0);
         const setTall = async (on, force) => {
           if (!fullGeo || (on === tall.current && !force)) return;
           if (on && (shrunk || !helperPort || modeRef.current !== 'mini')) return;
@@ -5232,12 +5569,26 @@
         };
         const nextStage = () => {
           if (stageRef.current) return;
-          const st = stageQueue.current.shift();
-          if (!st) return;
+          if (!stageQueue.current.length) return;
+          // Still settling into pill mode (e.g. startup intro / bar collapsing):
+          // keep waiting instead of throwing away queued pill notifications.
+          if (modeRef.current === 'mini' && (settling.current || !tall.current) && !pillHiddenRef.current && !shrunk) {
+            setTimeout(nextStage, 250);
+            return;
+          }
           if (!canTakeOver() || !tall.current) {
+            // Keep queued notifications while the bar is still finishing its
+            // startup intro or collapsing into the pill.
+            const willCollapse =
+              SETTINGS.autoHide &&
+              !pillHiddenRef.current &&
+              (modeRef.current === 'collapsing' || (modeRef.current === 'full' && Date.now() < introEnds.current + 1200));
+            if (willCollapse) return;
             stageQueue.current = [];
             return;
           }
+          const st = stageQueue.current.shift();
+          if (!st) return;
           if (pillAwayRef.current) restorePill();
           stageHover.current = false;
           putStage(st);
@@ -5292,6 +5643,39 @@
             } catch {}
           };
         }, []);
+        // The bar's or the pill's scale changed (Settings): zoom, then the
+        // window's height, then what the helper knows of it, all again.
+        useEffect(
+          () =>
+            onSettings((n, b) => {
+              if (n.barScale === b.barScale && n.pillScale === b.pillScale) return;
+              BZ = scaleOf(n, 'barScale');
+              PZ = scaleOf(n, 'pillScale');
+              applyZoomVars();
+              log('scale: bar ' + Math.round(BZ * 100) + '%, pill ' + Math.round(PZ * 100) + '%');
+              if (n.barScale !== b.barScale) closeMenu();
+              if (fullGeo) fullGeo = { ...fullGeo, h: Math.round(barCssH() * fullGeo.scale) };
+              winBox = null;
+              spanKey.current = '';
+              regionKey.current = '';
+              (async () => {
+                try {
+                  if (!fullGeo) return;
+                  if (shrunk) await shrinkToPill();
+                  else if (modeRef.current === 'mini') await setTall(tall.current, true);
+                  else await placeWindow(fullGeo.x, fullGeo.y, fullGeo.w, fullGeo.h);
+                } catch (err) {
+                  log('scale: could not resize the window: ' + (err?.message || err));
+                }
+                // (after the zoomed pill has been laid out)
+                setTimeout(() => {
+                  regionKey.current = '';
+                  applyRegion();
+                }, 120);
+              })();
+            }),
+          [],
+        );
         // The screen changed (resolution, scaling, plugged in or out, the
         // bar now on another screen): work out the bar's full size from the
         // screen itself, then put the window back where it belongs for what
@@ -5304,7 +5688,7 @@
           const first = !lastMon.current;
           lastMon.current = key;
           const scale = monitor.dpi / 96;
-          const geo = { x: monitor.x, y: monitor.y, w: monitor.w, h: Math.round(BAR_CSS_H * scale), scale };
+          const geo = { x: monitor.x, y: monitor.y, w: monitor.w, h: Math.round(barCssH() * scale), scale };
           const same = fullGeo && fullGeo.x === geo.x && fullGeo.y === geo.y && fullGeo.w === geo.w && fullGeo.h === geo.h;
           if (first && same) return;
           log('screen: ' + monitor.w + 'x' + monitor.h + ' at ' + monitor.x + ',' + monitor.y + ', ' + Math.round(scale * 100) + '%' + (monitor.primary ? ' (main)' : ''));
@@ -5325,6 +5709,7 @@
             }
             regionKey.current = '';
             applyRegion();
+            reportSpan(lastPillArgs.current);
           })();
           return () => {
             gone = true;
@@ -5332,9 +5717,20 @@
         }, [monitor]);
         const offerStage = st => {
           const cfg = getSettings();
+          if (st.kind === 'notif' && cfg.notifsMuted) return false;
           if (st.kind === 'opening' || st.kind === 'updating' ? false : st.kind === 'media' ? cfg.pillSongCards === false : st.kind === 'timer' ? cfg.pillTimers === false : st.kind === 'dl' ? cfg.pillDownloads === false : cfg.pillNotifCards === false) return false;
           checkTall();
-          if (!canTakeOver() && !(modeRef.current === 'mini' && settling.current)) {
+          // During startup intro or while the bar is collapsing back into the
+          // pill, queue notifications for the pill instead of rejecting them
+          // to a corner banner.
+          const pillSoon =
+            st.kind === 'notif' &&
+            SETTINGS.autoHide &&
+            !pillHiddenRef.current &&
+            !shrunk &&
+            !!helperPort &&
+            (modeRef.current === 'collapsing' || (modeRef.current === 'full' && Date.now() < introEnds.current + 1200));
+          if (!canTakeOver() && !(modeRef.current === 'mini' && settling.current) && !pillSoon) {
             log('pill card: not now (' + st.kind + '; bar ' + modeRef.current + (pillHiddenRef.current ? ', pill hidden' : '') + (busy.current ? ', busy' : '') + ')');
             return false;
           }
@@ -5438,12 +5834,64 @@
             off();
           };
         }, []);
+        /* Scheduled power action (shut down / sleep / hibernate): only the
+           main bar watches the clock and runs it. Warns 1 min before with a
+           Cancel button; expires silently if the PC was asleep past the time. */
+        const { sched: activePowerSched } = usePowerSched();
+        const powerWarnedAt = useRef(0);
+        useEffect(() => {
+          if (!activePowerSched) {
+            powerWarnedAt.current = 0;
+            return;
+          }
+          const check = () => {
+            if (!isMainRef.current()) return;
+            const s = getPowerSched();
+            if (!s) return;
+            const left = s.at - Date.now();
+            if (left < -60000) {
+              log('scheduled power expired while PC was away: ' + s.action);
+              setPowerSched(null);
+              return;
+            }
+            if (left <= 0) {
+              setPowerSched(null);
+              log('running scheduled power: ' + s.action);
+              helper('power', { action: s.action }).catch(() => {});
+              return;
+            }
+            if (left <= 60000 && powerWarnedAt.current !== s.at) {
+              powerWarnedAt.current = s.at;
+              const info = POWER_SCHED[s.action];
+              reportProblem(
+                {
+                  title: info.verb + ' in ' + Math.max(1, Math.ceil(left / 1000)) + ' seconds',
+                  detail: 'Scheduled from the power menu.',
+                  key: 'power-sched-' + s.at,
+                  kind: 'info',
+                  actions: [{ id: 'cancel', label: 'Cancel' }],
+                },
+                a => {
+                  if (a === 'cancel') {
+                    setPowerSched(null);
+                    log('scheduled power cancelled from warning');
+                  }
+                },
+              );
+            }
+          };
+          check();
+          const iv = setInterval(check, 1000);
+          return () => clearInterval(iv);
+        }, [activePowerSched?.at]);
         const onStageHover = on => {
           stageHover.current = on && !!stageRef.current;
         };
         // the bar coming out (or the pill hiding for a game) ends the cards
+        // (keep notifications queued during the startup intro / collapse)
         useEffect(() => {
-          if (mode !== 'mini' || pillHidden) dropStages();
+          if (pillHidden) dropStages();
+          else if (mode === 'full' && Date.now() >= introEnds.current + 1200) dropStages();
         }, [mode, pillHidden]);
         useEffect(() => () => clearTimeout(stageTimer.current), []);
         // a new song: show it bigger for a moment
@@ -5488,6 +5936,29 @@
           channel?.addEventListener('message', on);
           return () => channel?.removeEventListener('message', on);
         }, []);
+        // Idle screen dimmer (Settings › Screen dimmer): only the main bar
+        // drives the helper's Dimmer config.
+        useEffect(() => {
+          if (!ready) return;
+          let last = '';
+          const sync = st => {
+            if (!isMainRef.current()) return;
+            const cfg = {
+              on: !!st.dimEnabled,
+              after: Math.round(num(st.dimAfter, 5, 3600, 120)),
+              amount: Math.round(num(st.dimAmount, 10, 95, 60)),
+              blur: !!st.dimBlur,
+              blurAmount: Math.round(num(st.dimBlurAmount, 10, 100, 70)),
+              skipFs: st.dimSkipFullscreen !== false,
+            };
+            const k = JSON.stringify(cfg);
+            if (k === last) return;
+            last = k;
+            quiet(helper('dimmer', cfg));
+          };
+          sync(getSettings());
+          return onSettings(sync);
+        }, [ready, monitor?.primary]);
         const announced = useRef('');
         const updating = useRef(false);
         const runUpdate = async () => {
@@ -5610,6 +6081,7 @@
               bright={bright}
               hideMini={hideMini}
               onHideMini={toggleHideMini}
+              onOpenCenter={closeMenu}
             />
             <MenuHost
               main={isMain}

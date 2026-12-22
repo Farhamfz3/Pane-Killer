@@ -1,4 +1,4 @@
-# Background helper for the retro bar (started by index.html).
+﻿# Background helper for the retro bar (started by index.html).
 #  - reports where the cursor is (ZONE:top|near|out) and the app you're
 #    using (APP:<name>) on stdout
 #  - runs a small local server for app volumes, Wi-Fi and Bluetooth and
@@ -147,6 +147,7 @@ $lastPresses = 0
 if ($extras -and $mode -eq 'search') {
   try { [RetroBar.FileIndex]::Start() } catch { Say ("LOG:file index failed: " + $_.Exception.Message) }
   try {
+    if ($parentId) { [RetroBar.KeyHook]::ZebarPid = [uint32]$parentId }
     if ([RetroBar.KeyHook]::Install()) { Say 'LOG:windows key hooked' } else { Say 'LOG:windows key hook failed' }
   } catch { Say ("LOG:windows key hook failed: " + $_.Exception.Message) }
 }
@@ -529,18 +530,18 @@ function PinsOut($list) {
     if ($pth -like '*.lnk') {
       try { $exe = [RetroBar.Shortcuts]::Target($pth); $lnkArgs = [RetroBar.Shortcuts]::Args($pth) } catch {}
     }
-    [pscustomobject]@{ name = [string]$_.name; path = $pth; target = [string]$_.target; aumid = $aid; exe = $exe; args = $lnkArgs; missing = (-not (PinExists $pth)) }
+    [pscustomobject]@{ name = [string]$_.name; path = $pth; target = [string]$_.target; aumid = $aid; exe = $exe; args = $lnkArgs; missing = (-not (PinExists $pth $exe)) }
   })
   return (ConvertTo-Json -InputObject @($out) -Compress -Depth 4)
 }
 # does a pinned thing still exist? (Store apps and shell: places always "exist")
-function PinExists($p) {
+function PinExists($p, $exe) {
   if (-not $p) { return $false }
   if ($p -match '^(shell:|[a-z][a-z0-9+.-]*://)') { return $true }
   try {
     if (-not (Test-Path -LiteralPath $p)) { return $false }
     if ($p -like '*.lnk') {
-      $t = [RetroBar.Shortcuts]::Target($p)
+      $t = if ($exe) { $exe } else { [RetroBar.Shortcuts]::Target($p) }
       # shortcuts to Store apps / special places have no file path
       if ($t -and -not (Test-Path -LiteralPath $t)) { return $false }
     }
@@ -1140,7 +1141,6 @@ function HandleCmd($body) {
       # a test notification from Pane Killer, through Windows like any app's
       'bannertest' {
         [RetroBar.Banners]::RegisterSelf((Join-Path (Split-Path -Parent $here) 'resources\icon.png'))
-        [RetroBar.Banners]::Prepare([RetroBar.Banners]::AppId)
         try {
           $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
           $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
@@ -1387,7 +1387,11 @@ function HandleCmd($body) {
         return (J @{ shown = [RetroBar.Thumbs]::Set($title, $spec) })
       }
       'alive' { $script:lastAlive = Get-Date; return (J @{ ok = $true }) }
-      'barspan' { [RetroBar.Pulse]::SetTop([int]$c.l, [int]$c.r); return (J @{ ok = $true }) }
+      'barspan' {
+        [RetroBar.Pulse]::SetTop([int]$c.l, [int]$c.r)
+        if ($c.near) { [RetroBar.Pulse]::SetBarNear([int]$c.near) }
+        return (J @{ ok = $true })
+      }
       # the "show desktop" corner (dock helper; see DesktopCorner)
       'corner' { [RetroBar.DesktopCorner]::Set([bool]$c.on, [string]$c.color); return (J @{ ok = $true }) }
       'showdesktop' { [RetroBar.DesktopCorner]::Toggle(); return (J @{ ok = $true }) }
@@ -1414,8 +1418,10 @@ function HandleCmd($body) {
         $script:hideTaskbar = [bool]$c.hide
         try { [RetroBar.Pulse]::SetTaskbarHidden($script:hideTaskbar) } catch { Say ("LOG:taskbar keeper failed: " + $_) }
         if ($script:hideTaskbar) {
-          [RetroBar.Win]::SetAutoHide($true)
+          # Hide immediately and apply Explorer auto-hide off-thread so
+          # SHAppBarMessage never stalls startup commands (pins, wins, etc.).
           [void][RetroBar.Win]::HideTaskbar()
+          try { [RetroBar.Win]::SetAutoHideAsync($true) } catch { [RetroBar.Win]::SetAutoHide($true) }
         } else {
           [RetroBar.Win]::SetAutoHide($false)
           [RetroBar.Win]::ShowTaskbar()
@@ -1493,6 +1499,12 @@ try {
     $script:trayRole = 'pending'
     $script:nextFoot = (Get-Date).AddMinutes(1)
     while ($true) {
+      # Serve queued commands first so startup requests (pins, etc.) never
+      # wait behind the 2-second window-maintenance pass.
+      $req = $null
+      while ([RetroBar.Server]::Queue.TryDequeue([ref]$req)) {
+        [RetroBar.Server]::Respond($req, [string](HandleCmd $req.Body))
+      }
       if (((Get-Date) - $lastCheck).TotalSeconds -ge 2) {
         $lastCheck = Get-Date
         if ($parentId -and -not (Get-Process -Id $parentId -ErrorAction SilentlyContinue)) { FileLog 'Zebar is gone; stopping'; exit }
@@ -1546,12 +1558,16 @@ try {
               } elseif (-not [RetroBar.Tray]::Running) { $script:trayRole = 'guest' }
             }
           }
-          # keep the widget out of Alt+Tab
+          # keep the widget out of Alt+Tab and protect it from Alt+F4
           try { [void][RetroBar.Native]::MakeToolWindow($win) } catch {}
+          try { [RetroBar.Native]::DisableClose($win) } catch {}
           # the dock also looks after the confetti window (it has no helper)
           if ($mode -eq 'dock') {
             $cw = $N::FindWindow([NullString]::Value, 'Pane Killer confetti')
-            if ($cw -ne [IntPtr]::Zero) { try { [void][RetroBar.Native]::MakeToolWindow($cw) } catch {} }
+            if ($cw -ne [IntPtr]::Zero) {
+              try { [void][RetroBar.Native]::MakeToolWindow($cw) } catch {}
+              try { [RetroBar.Native]::DisableClose($cw) } catch {}
+            }
           }
           # still "always on top"? (something can switch that off, which
           # leaves the widget behind ordinary windows)
@@ -1673,6 +1689,9 @@ try {
   # Leaving: give Windows its taskbar and screen space back.
   if ($extras -and $mode -eq 'search') {
     try { [RetroBar.KeyHook]::Uninstall() } catch {}
+  }
+  if ($mode -eq 'bar') {
+    try { [RetroBar.Dimmer]::Stop() } catch {}
   }
   if ($mode -eq 'notify') {
     # Windows' own notification pop-ups back the way they were

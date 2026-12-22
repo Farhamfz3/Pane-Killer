@@ -268,7 +268,7 @@ export function runHelper({ zebar, mode, path, title, token, log, tauriWin, onLi
               onPort(port);
               startAlive(port);
               // let the widget clip its window first, then take the mouse back
-              setTimeout(unpark, 250);
+              setTimeout(unpark, 80);
             } else if (line.startsWith('LOG:')) console.log('helper:', line.slice(4)); // (already in the log file)
             else if (line.startsWith('CARD:')) {
               // the helper reporting a problem by itself
@@ -325,7 +325,7 @@ export function lockDownPage() {
         k === 'f7' ||
         k === 'browserback' ||
         k === 'browserforward' ||
-        (e.altKey && (k === 'arrowleft' || k === 'arrowright' || k === 'home')) ||
+        (e.altKey && (k === 'arrowleft' || k === 'arrowright' || k === 'home' || k === 'f4')) ||
         (ctrl && ['r', 'p', 's', 'u', 'f', 'g', 'j', 'h', 'o', 'n', 't', 'w', '+', '=', '-', '_', '0'].includes(k)) ||
         (ctrl && e.shiftKey && ['i', 'j', 'c', 'r', 'delete'].includes(k))
       )
