@@ -875,36 +875,38 @@ function DimmerScene({ t }) {
 // Scheduled power timer: open the power menu, click Schedule power, pick
 // Sleep in 1 hr, and start the countdown.
 function PowerTimerScene({ t }) {
-  const bar = seg(t, 500, 820, E.out) - seg(t, 7600, 7950, E.in);
-  const menu = seg(t, 1450, 1720, E.out) - seg(t, 6100, 6350, E.in);
-  const sub = seg(t, 2550, 2850, E.out) - seg(t, 6100, 6350, E.in);
-  const pillCard = seg(t, 6400, 6750, E.out) - seg(t, 7900, 8200, E.in);
-  const pickedAct = t > 3650;
-  const pickedTime = t > 4650;
-  const started = t > 5800;
+  const bar = seg(t, 450, 780, E.out) - seg(t, 6050, 6380, E.in);
+  const menu = seg(t, 1400, 1680, E.out) - seg(t, 5950, 6220, E.in);
+  const sub = seg(t, 2500, 2780, E.out) - seg(t, 5950, 6220, E.in);
+  const pillCard = seg(t, 6500, 6900, E.out) - seg(t, 9350, 9700, E.in);
+  const pickedAct = t > 3620;
+  const pickedTime = t > 4620;
+  const started = t > 5680;
 
+  // exact centres matching the fixed-height menu geometry in tour/styles.css
   const p = path(t, [
-    [0, [210, 145]],
-    [500, [130, 1]],
-    [1250, [LEFT_X.power, 9]],
-    [1600, [LEFT_X.power, 9]],
-    [2350, [58, 92]],
-    [2700, [58, 92]],
-    [3450, [188, 56]],
-    [3800, [188, 56]],
-    [4450, [200, 82]],
-    [4800, [200, 82]],
-    [5600, [202, 108]],
-    [6000, [202, 108]],
-    [7200, [260, 160]],
-    [8600, [210, 145]],
+    [0, [210, 148]],
+    [450, [130, 1]],
+    [1200, [LEFT_X.power, 9]],
+    [1550, [LEFT_X.power, 9]],
+    [2300, [59, 95]],
+    [2650, [59, 95]],
+    [3400, [184, 56]],
+    [3780, [184, 56]],
+    [4400, [184, 76]],
+    [4780, [184, 76]],
+    [5450, [184, 97]],
+    [5880, [184, 97]],
+    [6850, [265, 162]],
+    [9700, [265, 162]],
+    [10200, [210, 148]],
   ]);
   const click =
-    during(t, 1320, 1480) ||
-    during(t, 2420, 2580) ||
-    during(t, 3550, 3700) ||
-    during(t, 4550, 4700) ||
-    during(t, 5700, 5860);
+    during(t, 1280, 1440) ||
+    during(t, 2380, 2540) ||
+    during(t, 3520, 3680) ||
+    during(t, 4520, 4680) ||
+    during(t, 5580, 5740);
 
   return (
     <Stage>
@@ -914,7 +916,7 @@ function PowerTimerScene({ t }) {
         show={1 - bar}
         grow={pillCard}
         cardW={206}
-        cardH={50}
+        cardH={52}
         card={
           <div className="m-timercard">
             <span className="m-bell">{Ico.power}</span>
@@ -934,13 +936,13 @@ function PowerTimerScene({ t }) {
         <div className="m-pm-row">Shut down</div>
         <div className="m-pm-row">Restart</div>
         <div className="m-pm-sep" />
-        <div className={'m-pm-row' + (t > 2150 && t < 6100 ? ' hi' : '')}>
+        <div className={'m-pm-row' + (t > 2100 && t < 5950 ? ' hi' : '')}>
           <span>Schedule power</span>
           <span className="m-dim">›</span>
         </div>
       </Menu>
-      <Menu x={116} y={28} w={132} show={sub}>
-        <div className="m-menu-title">Schedule power</div>
+      <Menu x={116} y={28} w={136} show={sub}>
+        <div className="m-menu-title m-pt-head">Schedule power</div>
         <div className="m-pt-pills">
           <span className={!pickedAct ? 'on' : ''}>Shut down</span>
           <span className={pickedAct ? 'on' : ''}>Sleep</span>
@@ -970,7 +972,7 @@ function NotifControlsScene({ t }) {
   const unread = t > 2200 ? 2 : 2;
 
   const btnPos = [r.notif.c, 9];
-  const mutePos = [W - 44, 34];
+  const mutePos = [W - 40, 33];
   const p = path(t, [
     [0, [215, 145]],
     [450, [240, 1]],
@@ -1113,7 +1115,7 @@ export const SCENES = {
   winkey: { loop: 5000, Scene: WinKey },
   showdesktop: { loop: 8400, Scene: ShowDesktop },
   dimmer: { loop: 8400, Scene: DimmerScene },
-  powertimer: { loop: 8600, Scene: PowerTimerScene },
+  powertimer: { loop: 10200, Scene: PowerTimerScene },
   notifcontrols: { loop: 8600, Scene: NotifControlsScene },
   scaling: { loop: 7800, Scene: ScalingScene },
   allset: { loop: 1400 * 1000, Scene: AllSet },

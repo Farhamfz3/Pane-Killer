@@ -2217,12 +2217,15 @@ code {
   color: #f2f2f2;
 }
 .m-pm-row {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2.5px 5px;
+  height: 14px;
+  padding: 0 5px;
   border-radius: 3px;
   font-size: 6.5px;
+  line-height: 1;
   color: rgb(255 255 255 / 88%);
 }
 .m-pm-row.hi {
@@ -2233,22 +2236,35 @@ code {
   color: #050505;
 }
 .m-pm-sep {
-  height: 0.6px;
+  height: 1px;
   margin: 2px 0;
   background: rgb(255 255 255 / 14%);
+}
+.m-pt-head {
+  box-sizing: border-box;
+  height: 11px;
+  line-height: 11px;
+  padding: 0 2px;
+  margin-bottom: 4px;
 }
 .m-pt-pills {
   display: flex;
   gap: 3px;
-  margin: 3px 0;
+  margin: 0 0 4px;
 }
 .m-pt-pills span {
+  box-sizing: border-box;
   flex: 1;
-  text-align: center;
-  padding: 2.5px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  padding: 0 2px;
   border-radius: 3px;
   border: 0.6px solid rgb(255 255 255 / 18%);
   font-size: 5.8px;
+  line-height: 1;
+  white-space: nowrap;
   color: rgb(255 255 255 / 82%);
 }
 .m-pt-pills span.on {
@@ -2258,14 +2274,19 @@ code {
   font-weight: 700;
 }
 .m-pt-go {
-  margin-top: 4px;
-  padding: 3px 6px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  margin-top: 5px;
+  padding: 0 6px;
   border-radius: 3px;
   background: #f2f2f2;
   color: #050505;
-  text-align: center;
   font-size: 6.2px;
   font-weight: 700;
+  line-height: 1;
 }
 .m-pt-go.done {
   background: var(--m-acc);
@@ -2295,6 +2316,7 @@ code {
   font-weight: 700;
 }
 .m-nsheet {
+  box-sizing: border-box;
   position: absolute;
   z-index: 26;
   right: 8px;
@@ -2369,6 +2391,7 @@ code {
   line-height: 1.25;
 }
 .m-scale-card {
+  box-sizing: border-box;
   position: absolute;
   z-index: 20;
   left: 126px;
